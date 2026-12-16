@@ -1302,9 +1302,10 @@ export default function Projects() {
 
   // ── Grid view ─────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-6">
-        <div>
+    <div className="app-page projects-page">
+      <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
+        <div className="page-heading !mb-0">
+          <p className="eyebrow">MOVE THE IMPORTANT THINGS FORWARD</p>
           <h1 className="text-2xl font-bold text-slate-800">Projects</h1>
           <p className="text-slate-400 text-sm mt-1">Track your ventures, goals, and long-term work</p>
         </div>

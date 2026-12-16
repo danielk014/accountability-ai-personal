@@ -70,8 +70,8 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
   });
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6">
-      <div className="flex items-center justify-between mb-6">
+    <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 min-w-0">
+      <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
         <div>
           <h2 className="text-lg font-bold text-slate-800">Last 7 Days Activity</h2>
           <p className="text-xs text-slate-500 mt-1">
@@ -83,14 +83,15 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
             variant="ghost"
             size="icon"
             onClick={() => setWeekOffset(weekOffset - 1)}
-            className="rounded-lg h-8 w-8"
+            aria-label="Previous week"
+            className="rounded-lg"
           >
             <ChevronLeft className="w-4 h-4" />
           </Button>
           <Button
             variant="ghost"
             onClick={() => setWeekOffset(0)}
-            className="rounded-lg text-xs h-8 px-3"
+            className="rounded-lg text-sm px-3"
           >
             Weekly
           </Button>
@@ -99,7 +100,8 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
             size="icon"
             onClick={() => setWeekOffset(weekOffset + 1)}
             disabled={weekOffset >= 0}
-            className="rounded-lg h-8 w-8"
+            aria-label="Next week"
+            className="rounded-lg"
           >
             <ChevronRight className="w-4 h-4" />
           </Button>
@@ -172,12 +174,13 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
         </div>
       )}
 
-      <div className="mt-6 flex gap-3">
+      <div className="mt-6 grid grid-cols-7 gap-1">
         {chartData.map(day => (
           <button
             key={day.date}
             onClick={() => setExpandedDay(expandedDay === day.date ? null : day.date)}
-            className={`flex-1 text-center py-2 px-3 rounded-lg text-xs font-medium transition-colors ${
+            aria-pressed={expandedDay === day.date}
+            className={`min-w-0 min-h-11 text-center py-2 px-0 rounded-lg text-xs font-medium transition-colors ${
               expandedDay === day.date
                 ? "bg-indigo-100 text-indigo-700"
                 : "bg-slate-50 text-slate-600 hover:bg-slate-100"

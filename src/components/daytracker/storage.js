@@ -44,7 +44,32 @@ let _userId = null;
 let _realtimeChannel = null;
 let _visibilityHandler = null;
 let _pullInterval = null;
+let _epoch = 0;
+let _bootstrap = null;
+let _readyUser = null;
+let _refresh = null;
 const _debounceTimers = {};
+
+export function isStorageReady(userId) { return Boolean(userId && _readyUser === userId); }
+
+// Route changes share one initialization. A remount never restarts migration.
+export function bootstrapStorage(userId) {
+  if (!userId) return Promise.resolve();
+  initStorage(userId);
+  if (_readyUser === userId) return Promise.resolve();
+  if (_bootstrap) return _bootstrap;
+  const epoch = _epoch;
+  _bootstrap = (async () => {
+    await migrateLocalToSupabase();
+    if (epoch !== _epoch) return;
+    await pullFromSupabase();
+    if (epoch !== _epoch) return;
+    _readyUser = userId;
+    _notifyRefresh();
+    pushAllToSupabase().catch(e => console.warn('[dt-sync] background sync failed', e));
+  })().finally(() => { if (epoch === _epoch) _bootstrap = null; });
+  return _bootstrap;
+}
 
 // ── timestamp helpers ────────────────────────────────────────────────────────
 
@@ -66,14 +91,17 @@ function _syncToKV(localKey) {
   if (!kvKey) return;
 
   _setLocalTimestamp(kvKey);
+  const userId = _userId;
+  const epoch = _epoch;
 
   clearTimeout(_debounceTimers[kvKey]);
   _debounceTimers[kvKey] = setTimeout(async () => {
+    if (epoch !== _epoch) return;
     try {
       const raw = localStorage.getItem(localKey);
       const value = raw ? JSON.parse(raw) : {};
       const { error } = await supabase.from('user_kv').upsert(
-        { user_id: _userId, key: kvKey, value, updated_at: new Date().toISOString() },
+        { user_id: userId, key: kvKey, value, updated_at: _getLocalTimestamps()[kvKey] },
         { onConflict: 'user_id,key' }
       );
       if (error) console.error(`[dt-sync] write failed for ${kvKey}:`, error.message);
@@ -322,12 +350,14 @@ export function getDayStats(date) {
 
 export async function pushAllToSupabase() {
   if (!_userId) return;
+  const userId = _userId;
+  const epoch = _epoch;
 
   // Fetch remote timestamps so we only push data that is genuinely newer
   const { data: remoteRows, error: fetchErr } = await supabase
     .from('user_kv')
     .select('key, updated_at')
-    .eq('user_id', _userId)
+    .eq('user_id', userId)
     .in('key', DT_KV_KEYS);
 
   if (fetchErr) {
@@ -340,23 +370,22 @@ export async function pushAllToSupabase() {
     remoteTimestamps[row.key] = row.updated_at;
   }
 
-  const localTimestamps = _getLocalTimestamps();
-
   for (const [localKey, kvKey] of Object.entries(LOCAL_TO_KV)) {
-    const localTs = localTimestamps[kvKey];
+    if (epoch !== _epoch) return;
+    const localTs = _getLocalTimestamps()[kvKey];
     const remoteTs = remoteTimestamps[kvKey];
 
     // Skip if remote already has data at least as new as local
-    if (remoteTs && localTs && remoteTs >= localTs) continue;
+    if (remoteTs && (!localTs || remoteTs >= localTs)) continue;
 
     const raw = localStorage.getItem(localKey);
     if (!raw) continue;
     try {
       const parsed = JSON.parse(raw);
       const isEmpty = Array.isArray(parsed) ? parsed.length === 0 : Object.keys(parsed).length === 0;
-      if (isEmpty) continue;
+      if (isEmpty && !localTs) continue;
       await supabase.from('user_kv').upsert(
-        { user_id: _userId, key: kvKey, value: parsed, updated_at: localTs || new Date().toISOString() },
+        { user_id: userId, key: kvKey, value: parsed, updated_at: localTs || new Date().toISOString() },
         { onConflict: 'user_id,key' }
       );
     } catch {}
@@ -367,25 +396,25 @@ export async function pushAllToSupabase() {
 
 export async function pullFromSupabase() {
   if (!_userId) return;
+  const userId = _userId;
+  const epoch = _epoch;
   const { data, error } = await supabase
     .from('user_kv')
     .select('key, value, updated_at')
-    .eq('user_id', _userId)
+    .eq('user_id', userId)
     .in('key', DT_KV_KEYS);
   if (error) {
-    console.error('[dt-sync] pull failed:', error);
-    return;
+    throw new Error(error.message || 'Could not sync your planner');
   }
+  if (epoch !== _epoch) return;
   const localTimestamps = _getLocalTimestamps();
   for (const row of (data || [])) {
     const localKey = KV_TO_LOCAL[row.key];
     if (!localKey) continue;
     const localTs = localTimestamps[row.key];
     const remoteTs = row.updated_at;
-    const localRaw = localStorage.getItem(localKey);
-    const localEmpty = !localRaw || localRaw === '{}' || localRaw === '[]';
-
-    if (localEmpty || !localTs || remoteTs >= localTs) {
+    // An empty local collection with a newer timestamp is a deliberate deletion.
+    if (!localTs || remoteTs >= localTs) {
       localStorage.setItem(localKey, JSON.stringify(row.value));
       localTimestamps[row.key] = remoteTs;
     }
@@ -397,18 +426,23 @@ export async function pullFromSupabase() {
 
 export async function migrateLocalToSupabase() {
   if (!_userId) return;
+  const userId = _userId;
+  const epoch = _epoch;
 
   // 1. Check which dt: keys already exist in user_kv
-  const { data: existing } = await supabase
+  const { data: existing, error } = await supabase
     .from('user_kv')
     .select('key')
-    .eq('user_id', _userId)
+    .eq('user_id', userId)
     .in('key', DT_KV_KEYS);
 
+  if (error) throw new Error(error.message || 'Could not load planner storage');
+  if (epoch !== _epoch) return;
   const existingKeys = new Set((existing || []).map(r => r.key));
 
   // 2. Push any local data that's missing from user_kv
   for (const [localKey, kvKey] of Object.entries(LOCAL_TO_KV)) {
+    if (epoch !== _epoch) return;
     if (existingKeys.has(kvKey)) continue;
     const raw = localStorage.getItem(localKey);
     if (!raw) continue;
@@ -416,10 +450,11 @@ export async function migrateLocalToSupabase() {
       const parsed = JSON.parse(raw);
       const isEmpty = Array.isArray(parsed) ? parsed.length === 0 : Object.keys(parsed).length === 0;
       if (isEmpty) continue;
-      await supabase.from('user_kv').upsert(
-        { user_id: _userId, key: kvKey, value: parsed, updated_at: new Date().toISOString() },
-        { onConflict: 'user_id,key' }
+      const { error: writeError } = await supabase.from('user_kv').upsert(
+        { user_id: userId, key: kvKey, value: parsed, updated_at: new Date().toISOString() },
+        { onConflict: 'user_id,key', ignoreDuplicates: true }
       );
+      if (!writeError) existingKeys.add(kvKey);
     } catch {}
   }
 
@@ -434,13 +469,14 @@ export async function migrateLocalToSupabase() {
     const { data: oldRows } = await supabase
       .from('user_data')
       .select('data_type, data, updated_at')
-      .eq('user_id', _userId);
+      .eq('user_id', userId);
     for (const row of (oldRows || [])) {
+      if (epoch !== _epoch) return;
       const kvKey = OLD_TYPE_TO_KV[row.data_type];
       if (!kvKey || existingKeys.has(kvKey)) continue;
       await supabase.from('user_kv').upsert(
-        { user_id: _userId, key: kvKey, value: row.data, updated_at: row.updated_at },
-        { onConflict: 'user_id,key' }
+        { user_id: userId, key: kvKey, value: row.data, updated_at: row.updated_at },
+        { onConflict: 'user_id,key', ignoreDuplicates: true }
       );
       existingKeys.add(kvKey);
     }
@@ -455,9 +491,24 @@ function _notifyRefresh() {
   window.dispatchEvent(new CustomEvent('daytracker-data-refreshed'));
 }
 
+function _refreshStorage() {
+  if (!_readyUser || _refresh) return;
+  const epoch = _epoch;
+  _refresh = (async () => {
+    await pullFromSupabase();
+    if (epoch !== _epoch) return;
+    _notifyRefresh();
+    // Retry local edits that were made while offline, including deletions.
+    await pushAllToSupabase();
+  })().catch(e => console.warn('[dt-sync]', e))
+    .finally(() => { if (epoch === _epoch) _refresh = null; });
+}
+
 // ── init / cleanup ───────────────────────────────────────────────────────────
 
 export function initStorage(userId) {
+  if (_userId === userId) return;
+  cleanupStorage();
   _userId = userId;
 
   // Re-pull when user returns to the tab/app
@@ -466,7 +517,7 @@ export function initStorage(userId) {
   }
   _visibilityHandler = () => {
     if (document.visibilityState === 'visible' && _userId) {
-      pullFromSupabase().then(_notifyRefresh);
+      _refreshStorage();
     }
   };
   document.addEventListener('visibilitychange', _visibilityHandler);
@@ -475,7 +526,7 @@ export function initStorage(userId) {
   if (_pullInterval) clearInterval(_pullInterval);
   _pullInterval = setInterval(() => {
     if (_userId && document.visibilityState === 'visible') {
-      pullFromSupabase().then(_notifyRefresh);
+      _refreshStorage();
     }
   }, 30_000);
 
@@ -491,6 +542,7 @@ export function initStorage(userId) {
       table: 'user_kv',
       filter: `user_id=eq.${userId}`,
     }, (payload) => {
+      if (_userId !== userId) return;
       const row = payload.new;
       if (!row || !row.key) return;
       // Only handle day-tracker keys (ignore nutrition, chat, etc.)
@@ -510,6 +562,12 @@ export function initStorage(userId) {
 }
 
 export function cleanupStorage() {
+  _epoch += 1;
+  _userId = null;
+  _readyUser = null;
+  _bootstrap = null;
+  _refresh = null;
+  Object.values(_debounceTimers).forEach(clearTimeout);
   if (_visibilityHandler) {
     document.removeEventListener('visibilitychange', _visibilityHandler);
     _visibilityHandler = null;

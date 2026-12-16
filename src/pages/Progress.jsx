@@ -1,10 +1,9 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { toast } from "sonner";
-import { runCleanup } from "@/api/supabaseDB";
 
 import TimeActivityChart from "../components/progress/TimeActivityChart";
 import SleepChart from "../components/progress/SleepChart";
@@ -31,13 +30,6 @@ const categoryColors = {
 export default function Progress() {
   const [tab, setTab] = useState("activity");
   const queryClient = useQueryClient();
-
-  // Run cleanup every time this page is opened
-  useEffect(() => {
-    runCleanup();
-    queryClient.invalidateQueries({ queryKey: ["completions"] });
-    queryClient.invalidateQueries({ queryKey: ["todos"] });
-  }, []);
 
   const { data: user } = useQuery({
     queryKey: ["me"],
@@ -120,7 +112,7 @@ export default function Progress() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-8">
+    <div className="app-page progress-page">
       <h1 className="text-3xl font-bold text-slate-900 tracking-tight mb-2">Progress</h1>
       <p className="text-slate-500 mb-8">Track your time and sleep patterns.</p>
 

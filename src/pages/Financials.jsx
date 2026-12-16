@@ -9,6 +9,8 @@ import {
   Paperclip, Image,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import SectionTabs from '@/components/ui/section-tabs';
+import { useViewPreference } from '@/lib/useViewPreference';
 import { getUserPrefix } from "@/lib/userStore";
 import { supabaseStorage } from "@/api/supabaseStorage";
 import ChatHistoryPanel from "@/components/ChatHistoryPanel";
@@ -188,11 +190,11 @@ function shiftMonth(yyyymm, delta) {
 
 function MonthNavigator({ value, onChange }) {
   return (
-    <div className="flex items-center gap-1">
+    <div className="month-navigator">
       <button
         type="button"
         onClick={() => onChange(shiftMonth(value, -1))}
-        className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition"
+        className="icon-control"
         aria-label="Previous month"
       >
         <ChevronLeft className="w-4 h-4" />
@@ -203,7 +205,7 @@ function MonthNavigator({ value, onChange }) {
       <button
         type="button"
         onClick={() => onChange(shiftMonth(value, 1))}
-        className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition"
+        className="icon-control"
         aria-label="Next month"
       >
         <ChevronRight className="w-4 h-4" />
@@ -675,27 +677,28 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
   };
 
   return (
-    <div className="flex flex-wrap gap-2 pt-3">
+    <form className="fin-add-row" onSubmit={event => { event.preventDefault(); submit(); }}>
+      <label className="fin-name-field"><span>Description</span>
       <input
         value={name}
         onChange={e => setName(e.target.value)}
-        onKeyDown={e => e.key === "Enter" && submit()}
         placeholder={placeholder}
         className="flex-1 min-w-[140px] text-sm rounded-xl border border-slate-200 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white"
       />
-      <div className="relative">
+      </label>
+      <label className="fin-amount-field"><span>Amount</span><div className="relative">
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">{sym}</span>
         <input
           type="number"
+          inputMode="decimal"
           min="0"
           step="0.01"
           value={amount}
           onChange={e => setAmount(e.target.value)}
-          onKeyDown={e => e.key === "Enter" && submit()}
           placeholder="0.00"
           className="w-28 pl-6 pr-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white"
         />
-      </div>
+      </div></label>
       <DayPicker
         value={day || null}
         onChange={v => setDay(v)}
@@ -717,13 +720,13 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
         </button>
       )}
       <button
-        onClick={submit}
+        type="submit"
         disabled={!name.trim() || validAmount(amount) === null}
         className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-30 transition flex items-center gap-1.5"
       >
         <Plus className="w-4 h-4" /> Add
       </button>
-    </div>
+    </form>
   );
 }
 
@@ -735,6 +738,7 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
   const [day, setDay] = useState(item.day || "");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const confirmTimerRef = React.useRef(null);
+  useEffect(() => () => clearTimeout(confirmTimerRef.current), []);
 
   // Keep local state in sync with incoming prop changes (e.g. Supabase merge,
   // auto-populate, or external edits) so the edit form always starts fresh.
@@ -767,11 +771,11 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
   if (editing) {
     return (
       <div className="flex flex-wrap gap-2 items-center py-3 border-b border-slate-100">
-        <input value={name} onChange={e => setName(e.target.value)}
+        <input aria-label="Edit description" value={name} onChange={e => setName(e.target.value)}
           className="flex-1 min-w-[120px] text-sm rounded-lg border border-indigo-200 px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
         <div className="relative">
           <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm">{cs(fin)}</span>
-          <input type="number" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
+          <input aria-label="Edit amount" inputMode="decimal" type="number" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
             className="w-24 pl-5 pr-2 py-1.5 text-sm rounded-lg border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
         </div>
         <DayPicker
@@ -779,43 +783,43 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
           onChange={v => setDay(v)}
           label="No date"
         />
-        <button onClick={save} className="p-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-600 transition"><Check className="w-4 h-4" /></button>
+        <button aria-label="Save changes" onClick={save} className="icon-control bg-blue-50 text-blue-700"><Check className="w-4 h-4" /></button>
         <button onClick={() => { setEditing(false); setName(item.name); setAmount(item.amount); setDay(item.day || ""); }}
-          className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 transition"><X className="w-4 h-4" /></button>
+          aria-label="Cancel editing" className="icon-control"><X className="w-4 h-4" /></button>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center justify-between py-3 border-b border-slate-100 last:border-0 group">
-      <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        <span className="text-sm text-slate-700 truncate">{item.name}</span>
+    <div className="finance-item">
+      <div className="finance-item-details">
+        <span className="finance-item-name">{item.name}</span>
         {item.recurring && (
-          <span className="flex-shrink-0 text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-600 font-medium hidden sm:inline flex items-center gap-1">
+          <span className="finance-item-meta text-emerald-700">
             <Repeat className="w-2.5 h-2.5 inline" /> recurring
           </span>
         )}
         {item.day && (
-          <span className="flex-shrink-0 text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 font-medium hidden sm:inline">
+          <span className="finance-item-meta">
             {dayLabel} {ordinal(item.day)}
           </span>
         )}
         {item.target_date && (
-          <span className="flex-shrink-0 text-xs px-2 py-0.5 rounded-full bg-violet-100 text-violet-500 font-medium hidden sm:inline">
+          <span className="finance-item-meta">
             Target: {item.target_date}
           </span>
         )}
       </div>
-      <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-        <span className="text-sm font-semibold text-slate-800 whitespace-nowrap">{cs(fin)}{fmt(item.amount, fin)}{showPerMonth && <span className="text-slate-400 font-normal text-xs">/mo</span>}</span>
-        <div className="flex gap-1 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-          <button onClick={() => { setName(item.name); setAmount(item.amount); setDay(item.day || ""); setEditing(true); }} className="p-1 rounded hover:bg-slate-100 text-slate-400 hover:text-slate-600 transition"><Pencil className="w-3.5 h-3.5" /></button>
+      <div className="finance-item-value">
+        <span className="font-semibold tabular-nums">{cs(fin)}{fmt(item.amount, fin)}{showPerMonth && <span className="text-slate-500 font-normal text-xs"> /mo</span>}</span>
+        <div className="finance-item-actions">
+          <button aria-label={`Edit ${item.name}`} onClick={() => { setName(item.name); setAmount(item.amount); setDay(item.day || ""); setEditing(true); }} className="icon-control"><Pencil className="w-4 h-4" /></button>
           {confirmingDelete ? (
-            <button onClick={handleDeleteClick} className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 text-red-500 text-xs font-medium transition">
-              Sure?
+            <button aria-label={`Confirm delete ${item.name}`} onClick={handleDeleteClick} className="icon-control bg-red-50 text-red-700 text-xs font-semibold">
+              Delete?
             </button>
           ) : (
-            <button onClick={handleDeleteClick} className="p-1 rounded hover:bg-red-50 text-slate-400 hover:text-red-400 transition"><Trash2 className="w-3.5 h-3.5" /></button>
+            <button aria-label={`Delete ${item.name}`} onClick={handleDeleteClick} className="icon-control hover:text-red-600"><Trash2 className="w-4 h-4" /></button>
           )}
         </div>
       </div>
@@ -848,6 +852,7 @@ function IncomeTab({ fin, update, selectedMonth }) {
                   item={item}
                   fin={fin}
                   dayLabel="Received"
+                  showPerMonth={Boolean(item.recurring)}
                   onDelete={id => update(prev => ({ income_sources: prev.income_sources.filter(s => s.id !== id) }))}
                   onUpdate={updated => update(prev => ({ income_sources: prev.income_sources.map(s => s.id === updated.id ? updated : s) }))}
                 />
@@ -886,7 +891,7 @@ function ExpensesTab({ fin, update, selectedMonth }) {
   const sym = cs(fin);
 
   return (
-    <div className="space-y-6">
+    <div className="finance-expense-grid">
       {/* Recurring / Fixed */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
         <div className="px-6 py-5 border-b border-slate-100">
@@ -1647,10 +1652,10 @@ function SummaryCards({ fin, selectedMonth }) {
   const saved     = sum(byMonth(fin.savings_deposits));
 
   const cards = [
-    { label: "Income",        value: `${sym}${fmtWhole(income, fin)}`,    color: "text-emerald-600", icon: TrendingUp,   iconColor: "text-emerald-400" },
-    { label: "Expenses",      value: `${sym}${fmtWhole(totalExp, fin)}`,  color: "text-rose-500",    icon: TrendingDown, iconColor: "text-rose-400" },
-    { label: "Saved",         value: `${sym}${fmtWhole(saved, fin)}`,     color: "text-emerald-600", icon: Wallet,       iconColor: "text-emerald-400" },
-    { label: "Savings Rate",  value: `${rate}%`,   color: parseFloat(rate) >= 0 ? "text-emerald-600" : "text-rose-500",   icon: Wallet,       iconColor: "text-slate-400" },
+    { label: "Income",        value: `${sym}${fmt(income, fin)}`,    color: "text-emerald-600", icon: TrendingUp,   iconColor: "text-emerald-400" },
+    { label: "Expenses",      value: `${sym}${fmt(totalExp, fin)}`,  color: "text-rose-500",    icon: TrendingDown, iconColor: "text-rose-400" },
+    { label: "Saved",         value: `${sym}${fmt(saved, fin)}`,     color: "text-emerald-600", icon: Wallet,       iconColor: "text-emerald-400" },
+    { label: "Unspent income",  value: `${rate}%`,   color: parseFloat(rate) >= 0 ? "text-emerald-600" : "text-rose-500",   icon: Wallet,       iconColor: "text-slate-400" },
   ];
 
   return (
@@ -1673,7 +1678,7 @@ const TABS = ["Overview", "Income", "Expenses", "Savings", "AI Advisor"];
 
 export default function Financials() {
   const [fin, setFin] = useState(loadFin);
-  const [activeTab, setActiveTab] = useState("Income");
+  const [activeTab, setActiveTab] = useViewPreference('finance-section', 'Income', value => TABS.includes(value));
   const [selectedMonth, setSelectedMonth] = useState(() => toYYYYMM(new Date()));
 
   // Keep a ref so the Supabase-ready callback (which has an empty dep array) can
@@ -1749,22 +1754,24 @@ export default function Financials() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-6 sm:py-8">
+    <div className="app-page finance-page">
       {/* Header */}
-      <div className="mb-6 flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-800">Financials</h1>
-          <p className="text-slate-400 text-sm mt-1">Track income and expenses by month</p>
+      <div className="finance-heading">
+        <div className="page-heading">
+          <p className="eyebrow">A CLEARER PICTURE</p>
+          <h1>Your money, organised.</h1>
+          <p>Income, spending, and savings. All in one place.</p>
         </div>
         <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2">
           <select
+            aria-label="Currency"
             value={fin.currency || "EUR"}
             onChange={e => {
               const next = { ...fin, currency: e.target.value };
               setFin(next);
               saveFin(next);
             }}
-            className="text-xs border border-slate-200 rounded-lg px-2 py-1.5 bg-white text-slate-600 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+            className="h-11 text-sm border border-slate-200 rounded-xl px-3 bg-white text-slate-600 focus:ring-2 focus:ring-blue-200"
           >
             <option value="EUR">EUR</option>
             <option value="USD">USD</option>
@@ -1779,32 +1786,16 @@ export default function Financials() {
       <SummaryCards fin={fin} selectedMonth={selectedMonth} />
 
       {/* Tab bar */}
-      <div className="flex gap-1 border-b border-slate-200 mb-6 overflow-x-auto scrollbar-hide overscroll-x-contain" style={{ touchAction: 'pan-x' }} role="tablist" aria-label="Financial sections">
-        {TABS.map(tab => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => setActiveTab(tab)}
-            role="tab"
-            aria-selected={activeTab === tab}
-            className={cn(
-              "flex-shrink-0 px-4 py-2.5 text-sm font-medium rounded-t-lg transition-all -mb-px border-b-2",
-              activeTab === tab
-                ? "text-indigo-600 border-indigo-600 bg-indigo-50/60"
-                : "text-slate-500 border-transparent hover:text-slate-700 hover:bg-slate-50"
-            )}
-          >
-            {tab}
-          </button>
-        ))}
-      </div>
+      <SectionTabs id="finance" items={TABS} value={activeTab} onChange={setActiveTab} label="Financial sections" />
 
       {/* Tab content */}
+      <div id="finance-panel" role="tabpanel" aria-labelledby={`finance-tab-${TABS.indexOf(activeTab)}`} tabIndex={0}>
       {activeTab === "Overview"    && <OverviewTab fin={fin} selectedMonth={selectedMonth} />}
       {activeTab === "Income"      && <IncomeTab fin={fin} update={update} selectedMonth={selectedMonth} />}
       {activeTab === "Expenses"    && <ExpensesTab fin={fin} update={update} selectedMonth={selectedMonth} />}
       {activeTab === "Savings"     && <SavingsTab fin={fin} update={update} selectedMonth={selectedMonth} />}
       {activeTab === "AI Advisor"  && <AdvisorTab fin={fin} update={update} selectedMonth={selectedMonth} />}
+      </div>
     </div>
   );
 }

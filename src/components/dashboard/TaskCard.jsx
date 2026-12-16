@@ -20,25 +20,26 @@ export default function TaskCard({ task, isCompleted, onToggle, onDelete, isUpco
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: 10 }}
+      initial={false}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, x: -20 }}
-      transition={{ duration: 0.35, ease: [0.25, 0.1, 0.25, 1] }}
+      transition={{ duration: 0.15 }}
       className={cn(
-        "group relative flex items-center gap-4 p-4 rounded-2xl border transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)] cursor-pointer",
+        "group relative flex items-center gap-2 p-3 rounded-2xl border transition-colors duration-150",
         isCompleted
           ? "bg-[hsl(220,14%,97%)]/60 border-[hsl(220,13%,93%)]"
           : isUpcoming
           ? "bg-[#FF9500]/[0.04] border-[#FF9500]/30 shadow-sm shadow-[#FF9500]/[0.06]"
           : "bg-white border-[hsl(220,13%,93%)] hover:border-[hsl(211,100%,80%)] hover:shadow-md hover:shadow-black/[0.04]"
       )}
-      onClick={() => onToggle(task)}
     >
+      <button type="button" className="flex flex-1 min-w-0 items-center gap-3 text-left rounded-xl min-h-11"
+        onClick={() => onToggle(task)} aria-label={`${isCompleted ? 'Mark incomplete' : 'Complete'}: ${task.name}`} aria-pressed={isCompleted}>
       {/* Completion checkbox */}
       <motion.div
         whileTap={{ scale: 0.85 }}
         className={cn(
-          "flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center border-2 transition-all duration-300 ease-[cubic-bezier(0.25,0.1,0.25,1)]",
+          "flex-shrink-0 w-9 h-9 rounded-xl flex items-center justify-center border-2 transition-colors duration-150",
           isCompleted
             ? "bg-[#34C759] border-[#34C759]"
             : "border-[hsl(220,13%,85%)] group-hover:border-[hsl(211,100%,65%)]"
@@ -59,7 +60,7 @@ export default function TaskCard({ task, isCompleted, onToggle, onDelete, isUpco
       </motion.div>
 
       {/* Category icon */}
-      <div className={cn("flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center", config.bg)}>
+      <div className={cn("hidden sm:flex flex-shrink-0 w-9 h-9 rounded-xl items-center justify-center", config.bg)}>
         <Icon className={cn("w-5 h-5", config.color)} strokeWidth={1.8} />
       </div>
 
@@ -89,11 +90,12 @@ export default function TaskCard({ task, isCompleted, onToggle, onDelete, isUpco
       </div>
 
       {/* Delete button */}
+      </button>
       {onDelete && (
         <button
           onClick={(e) => { e.stopPropagation(); onDelete(task); }}
-          className="opacity-0 group-hover:opacity-100 flex-shrink-0 p-2 rounded-xl hover:bg-[#FF3B30]/[0.06] text-[hsl(220,9%,70%)] hover:text-[#FF3B30] transition-all duration-200"
-          title="Delete task"
+          className="icon-control hover:bg-red-50 hover:text-red-600"
+          aria-label={`Delete ${task.name}`}
         >
           <Trash2 className="w-4 h-4" />
         </button>

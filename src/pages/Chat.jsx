@@ -207,7 +207,7 @@ export default function Chat() {
   const displayMessages = messages.filter(m => m.role !== "system");
 
   return (
-    <div className="flex h-[calc(100vh-64px)]">
+    <div className="chat-page flex">
       {/* Chat History Panel */}
       <ChatHistoryPanel
         open={showHistory}

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "framer-motion";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { useAuth } from '@/lib/AuthContext';
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
@@ -534,13 +535,10 @@ export default function Dashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  const { data: user } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => base44.auth.me(),
-  });
+  const { user } = useAuth();
 
   // ── Habits / Tasks ──────────────────────────────────────────────────────
-  const { data: tasks = [] } = useQuery({
+  const { data: tasks = [], isLoading: tasksLoading } = useQuery({
     queryKey: ["tasks", user?.email],
     queryFn: () => user?.email ? base44.entities.Task.filter({ created_by: user.email }) : [],
   });
@@ -686,7 +684,7 @@ export default function Dashboard() {
     .sort((a, b) => (a.scheduled_time || "99:99").localeCompare(b.scheduled_time || "99:99"));
 
   // ── To-Do List ───────────────────────────────────────────────────────────
-  const { data: todos = [] } = useQuery({
+  const { data: todos = [], isLoading: todosLoading } = useQuery({
     queryKey: ["todos", user?.email],
     queryFn: () => user?.email ? base44.entities.TodoItem.filter({ created_by: user.email }) : [],
   });
@@ -725,7 +723,7 @@ export default function Dashboard() {
   };
 
   // ── Books ──────────────────────────────────────────────────────────────
-  const { data: books = [] } = useQuery({
+  const { data: books = [], isLoading: booksLoading } = useQuery({
     queryKey: ["books", user?.email],
     queryFn: () => user?.email ? base44.entities.Book.filter({ created_by: user.email }) : [],
   });
@@ -780,7 +778,7 @@ export default function Dashboard() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto px-5 py-10">
+    <div className="app-page dashboard-page">
       <GreetingHeader
         userName={user?.full_name}
         overallStreak={profile?.overall_streak || 0}
@@ -810,9 +808,9 @@ export default function Dashboard() {
         ))}
       </div>
 
-      {activeTab === "home" && <>
+      {activeTab === "home" && <div className="dashboard-grid">
       {/* ── Pomodoro Timer ── */}
-      <div className="mb-8">
+      <section className="surface-card dashboard-focus">
         <button
           onClick={handlePomoToggle}
           className="flex items-center gap-2 mb-4 group"
@@ -845,9 +843,10 @@ export default function Dashboard() {
             <PomodoroWidget onComplete={handlePomoComplete} />
           </motion.div>
         )}
-      </div>
+      </section>
 
       {/* ── Today's Tasks ── */}
+      <section className="surface-card dashboard-tasks">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-[hsl(220,13%,10%)]">Today's tasks</h2>
         <Button
@@ -897,7 +896,8 @@ export default function Dashboard() {
           ))}
         </AnimatePresence>
 
-        {sortedTasks.length === 0 && (
+        {tasksLoading && <p role="status" className="py-8 text-sm text-slate-500">Loading your tasks…</p>}
+        {!tasksLoading && sortedTasks.length === 0 && (
           <div className="text-center py-10 text-[hsl(220,9%,55%)]">
             <p className="text-base font-medium">No habits yet</p>
             <p className="text-sm mt-1">Add your first habit to get started!</p>
@@ -932,6 +932,8 @@ export default function Dashboard() {
       )}
 
       {/* ── To-Do List ── */}
+      </section>
+      <section className="surface-card dashboard-todos">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-[hsl(220,13%,10%)]">To-Do List</h2>
         <Button
@@ -959,9 +961,10 @@ export default function Dashboard() {
                 className="flex items-center gap-4 p-4 bg-white border border-[hsl(220,13%,93%)] rounded-2xl hover:shadow-md transition-all group"
               >
                 <button
+                  aria-label={`Complete ${item.name}`}
                   onClick={() => updateTodoMutation.mutate({ id: item.id, data: { is_done: true, completed_at: new Date().toISOString() } })}
-                  className="w-5 h-5 rounded-full border-2 border-[hsl(220,13%,85%)] hover:border-[hsl(211,100%,50%)] flex items-center justify-center transition-colors flex-shrink-0"
-                />
+                  className="w-11 h-11 flex items-center justify-center flex-shrink-0 rounded-xl hover:bg-blue-50"
+                ><span className="w-5 h-5 rounded-full border-2 border-slate-300" /></button>
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-sm text-[hsl(220,13%,10%)]">{item.name}</p>
                   <div className="flex items-center gap-2 mt-1 flex-wrap">
@@ -976,11 +979,11 @@ export default function Dashboard() {
                     )}
                   </div>
                 </div>
-                <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingTodo(item); setShowTodoForm(true); }}>
+                <div className="flex items-center gap-1">
+                  <Button aria-label={`Edit ${item.name}`} variant="ghost" size="icon" onClick={() => { setEditingTodo(item); setShowTodoForm(true); }}>
                     <Pencil className="w-4 h-4 text-[hsl(220,9%,55%)]" />
                   </Button>
-                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => {
+                  <Button aria-label={`Delete ${item.name}`} variant="ghost" size="icon" onClick={() => {
                     if (!window.confirm(`Delete "${item.name}"?`)) return;
                     if (!window.confirm("This is permanent and cannot be undone. Delete anyway?")) return;
                     deleteTodoMutation.mutate(item.id);
@@ -992,7 +995,8 @@ export default function Dashboard() {
             );
           })}
         </AnimatePresence>
-        {pendingTodos.length === 0 && (
+        {todosLoading && <p role="status" className="py-8 text-sm text-slate-500">Loading your to-dos…</p>}
+        {!todosLoading && pendingTodos.length === 0 && (
           <div className="text-center py-10 text-[hsl(220,9%,55%)]">
             <p className="text-base font-medium">All clear!</p>
             <p className="text-sm mt-1">Add a to-do item to get started.</p>
@@ -1001,6 +1005,8 @@ export default function Dashboard() {
       </div>
 
       {/* ── Reminders ── */}
+      </section>
+      <section className="surface-card dashboard-reminders">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-lg font-semibold text-[hsl(220,13%,10%)] flex items-center gap-2">
           <Bell className="w-5 h-5 text-[hsl(211,100%,50%)]" />
@@ -1010,7 +1016,8 @@ export default function Dashboard() {
       <div className="mb-8 bg-white border border-[hsl(220,13%,93%)] rounded-2xl overflow-hidden" style={{ minHeight: 180 }}>
         <RemindersPanel />
       </div>
-      </>}
+      </section>
+      </div>}
 
       {/* ── Books Tab ── */}
       {activeTab === "books" && (
@@ -1097,11 +1104,11 @@ export default function Dashboard() {
                           </p>
                         )}
                       </div>
-                      <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingBook(book); setShowBookForm(true); }}>
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        <Button aria-label={`Edit ${book.title}`} variant="ghost" size="icon" onClick={() => { setEditingBook(book); setShowBookForm(true); }}>
                           <Pencil className="w-4 h-4 text-[hsl(220,9%,55%)]" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => {
+                        <Button aria-label={`Delete ${book.title}`} variant="ghost" size="icon" onClick={() => {
                           if (!window.confirm(`Delete "${book.title}"?`)) return;
                           if (!window.confirm("This is permanent and cannot be undone. Delete anyway?")) return;
                           deleteBookMutation.mutate(book.id);
@@ -1120,7 +1127,8 @@ export default function Dashboard() {
               )}
             </Droppable>
           </DragDropContext>
-            {books.length === 0 && (
+            {booksLoading && <p role="status" className="py-8 text-sm text-slate-500">Loading your reading list…</p>}
+            {!booksLoading && books.length === 0 && (
               <div className="text-center py-10 text-[hsl(220,9%,55%)]">
                 <BookOpen className="w-10 h-10 mx-auto mb-3 opacity-30" />
                 <p className="text-base font-medium">No books yet</p>

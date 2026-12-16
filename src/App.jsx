@@ -1,11 +1,13 @@
 import { Toaster } from "@/components/ui/toaster"
 import { runCleanup } from '@/api/supabaseDB'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { Component, Suspense, useEffect } from 'react'
+import { Toaster as SonnerToaster } from 'sonner'
+import { cleanupStorage } from '@/components/daytracker/storage'
 import { queryClientInstance } from '@/lib/query-client'
 import NavigationTracker from '@/lib/NavigationTracker'
 import { pagesConfig } from './pages.config'
-import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-dom';
+import { BrowserRouter as Router, Route, Routes, Navigate, useLocation } from 'react-router-dom';
 import PageNotFound from './lib/PageNotFound';
 import { AuthProvider, useAuth } from '@/lib/AuthContext';
 import Login from './pages/Login';
@@ -15,9 +17,26 @@ const { Pages, Layout, mainPage } = pagesConfig;
 const mainPageKey = mainPage ?? Object.keys(Pages)[0];
 const MainPage = mainPageKey ? Pages[mainPageKey] : () => null;
 
-const LayoutWrapper = ({ children, currentPageName }) => Layout
-  ? <Layout currentPageName={currentPageName}>{children}</Layout>
-  : <>{children}</>;
+class PageErrorBoundary extends Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) { return { error }; }
+  render() {
+    if (this.state.error) return (
+      <div className="app-page">
+        <div className="surface-card p-6" role="alert">
+          <h1 className="text-xl mb-2">This page couldn’t load</h1>
+          <p className="text-slate-600 mb-4">You can still use navigation. Check your connection, then reload to try again.</p>
+          <button className="primary-control" onClick={() => window.location.reload()}>Reload page</button>
+        </div>
+      </div>
+    );
+    return this.props.children;
+  }
+}
+
+function PageLoading() {
+  return <div className="app-page" role="status" aria-label="Loading page"><div className="page-skeleton"><div /><div /><div /></div><span className="sr-only">Loading page. Navigation is available.</span></div>;
+}
 
 // Runs cleanup once per login session for the current user
 function CleanupRunner() {
@@ -30,7 +49,12 @@ function CleanupRunner() {
 
 // Wraps protected routes — redirects to /Login if not authenticated
 const AuthenticatedApp = () => {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
+  const { pathname } = useLocation();
+  const currentPageName = Object.keys(Pages).find(page => pathname.toLowerCase() === `/${page.toLowerCase()}`) || (pathname === '/' ? mainPageKey : 'Page not found');
+
+  useEffect(() => () => cleanupStorage(), [user?.id]);
+  useEffect(() => { window.scrollTo({ top: 0, behavior: 'instant' }); }, [pathname]);
 
   if (isLoading) {
     return (
@@ -45,25 +69,19 @@ const AuthenticatedApp = () => {
   }
 
   return (
-    <Routes>
-      <Route path="/" element={
-        <LayoutWrapper currentPageName={mainPageKey}>
-          <MainPage />
-        </LayoutWrapper>
-      } />
-      {Object.entries(Pages).map(([path, Page]) => (
-        <Route
-          key={path}
-          path={`/${path}`}
-          element={
-            <LayoutWrapper currentPageName={path}>
-              <Page />
-            </LayoutWrapper>
-          }
-        />
-      ))}
-      <Route path="*" element={<PageNotFound />} />
-    </Routes>
+    <Layout currentPageName={currentPageName}>
+      <PageErrorBoundary key={pathname}>
+        <Suspense fallback={<PageLoading />}>
+          <Routes>
+            <Route path="/" element={<MainPage />} />
+            {Object.entries(Pages).map(([path, Page]) => (
+              <Route key={path} path={`/${path}`} element={<Page />} />
+            ))}
+            <Route path="*" element={<PageNotFound />} />
+          </Routes>
+        </Suspense>
+      </PageErrorBoundary>
+    </Layout>
   );
 };
 
@@ -82,6 +100,7 @@ function App() {
           </Routes>
         </Router>
         <Toaster />
+        <SonnerToaster position="top-center" richColors closeButton />
       </QueryClientProvider>
     </AuthProvider>
   );

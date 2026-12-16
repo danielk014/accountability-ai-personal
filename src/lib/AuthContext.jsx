@@ -23,17 +23,29 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     let active = true;
+    let hydratedUserId = null;
+    let hydratedAt = 0;
+    const applySession = u => {
+      if (!active) return;
+      _setUser(u.id, u.email);
+      setCurrentUser(u.email);
+      // Supabase can emit SIGNED_IN again on focus. Do not clear and reload
+      // the entire cache repeatedly. A later focus can still refresh other-device changes.
+      if (hydratedUserId !== u.id || Date.now() - hydratedAt > 30_000) {
+        hydratedUserId = u.id;
+        hydratedAt = Date.now();
+        hydrateStorage(u.id).catch(() => {});
+      }
+      const next = buildUserObj(u);
+      setUser(previous => previous?.id === next.id && previous?.email === next.email && previous?.full_name === next.full_name && previous?.picture === next.picture ? previous : next);
+    };
 
     // Step 1: restore session immediately, hydrate storage in the background
     const initAuth = async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         if (session?.user && active) {
-          const u = session.user;
-          _setUser(u.id, u.email);
-          setCurrentUser(u.email);
-          hydrateStorage(u.id).catch(() => {}); // fire-and-forget — pages listen for 'supabase-storage-ready'
-          if (active) setUser(buildUserObj(u));
+          applySession(session.user);
         }
       } catch {}
       if (active) setLoading(false);
@@ -43,6 +55,7 @@ export const AuthProvider = ({ children }) => {
 
     // Step 2: listen for subsequent auth changes (sign in, sign out, token refresh, recovery)
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
       if (event === 'INITIAL_SESSION') return; // already handled by initAuth() above
 
       if (event === 'PASSWORD_RECOVERY') {
@@ -51,15 +64,9 @@ export const AuthProvider = ({ children }) => {
       }
 
       if (session?.user) {
-        const u = session.user;
-        _setUser(u.id, u.email);
-        setCurrentUser(u.email);
-        // Hydrate storage on actual sign-in (fire-and-forget — pages listen for event)
-        if (event === 'SIGNED_IN') {
-          hydrateStorage(u.id).catch(() => {});
-        }
-        setUser(buildUserObj(u));
+        applySession(session.user);
       } else {
+        hydratedUserId = null;
         _clearUser();
         clearCurrentUser();
         clearStorage();

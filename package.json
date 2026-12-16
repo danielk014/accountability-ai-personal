@@ -4,6 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "dev:demo": "vite --config tests/ui-preview/vite.config.js",
+    "test": "node --test tests/*.test.mjs",
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint . --quiet",

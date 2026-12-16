@@ -1998,16 +1998,16 @@ export default function Gym() {
   ];
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
+    <div className="app-page gym-page">
       {/* Header */}
       <div className="mb-6">
-        <div className="flex items-center justify-between mb-1">
+        <div className="flex flex-wrap gap-4 items-center justify-between mb-1">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-500 flex items-center justify-center shadow-sm">
               <Dumbbell className="w-5 h-5 text-white" />
             </div>
-            <div>
-              <h1 className="text-2xl font-bold text-slate-800">Gym Tracker</h1>
+            <div className="page-heading !mb-0">
+              <h1>Gym Tracker</h1>
               <p className="text-sm text-slate-500">Track workouts, weight & progress</p>
             </div>
           </div>
@@ -2063,7 +2063,7 @@ export default function Gym() {
 
       {/* Dynamic day breakdown */}
       {(gymData.workout_days || []).length > 0 && (
-        <div className="grid grid-cols-3 gap-3 mb-8">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-8">
           {gymData.workout_days.map(d => {
             const cfg = getColorConfig(d.colorIndex);
             return (
@@ -2081,7 +2081,7 @@ export default function Gym() {
 
       {/* Tabs */}
       <div className="bg-white rounded-2xl border border-slate-200 p-6">
-        <div ref={tabBarRef} className="flex gap-1 border-b border-slate-100 mb-6 -mx-1 overflow-x-auto scrollbar-hide overscroll-x-contain" style={{ touchAction: 'pan-x' }}>
+        <div ref={tabBarRef} className="flex gap-1 border-b border-slate-100 mb-6 -mx-1 overflow-x-auto scrollbar-hide overscroll-x-contain" aria-label="Workout sections">
           {/* Workout day tabs with double-confirm delete + drag reorder */}
           {(gymData.workout_days || []).map((day, idx) => {
             const isDragging = dayDragIndex === idx;

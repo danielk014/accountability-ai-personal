@@ -207,11 +207,8 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
     return () => window.removeEventListener('daytracker-data-refreshed', handleDataRefresh);
   }, [date]);
 
-  useEffect(() => {
-    if (date === today && currentRef.current) {
-      currentRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [date, today]);
+  // Navigation should never start a scroll animation that competes with the next tap.
+  const jumpToNow = () => currentRef.current?.scrollIntoView({ behavior: 'instant', block: 'center' });
 
   const currentHour = date === today ? new Date().getHours() : -1;
 
@@ -707,6 +704,9 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
           {v}
         </button>
       ))}
+      {scheduleView === 'day' && date === today && (
+        <button type="button" className="jump-to-now" onClick={jumpToNow} aria-label="Jump to current hour">Now</button>
+      )}
     </div>
   ) : null;
 

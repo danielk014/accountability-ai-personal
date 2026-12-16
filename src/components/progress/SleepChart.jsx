@@ -384,9 +384,9 @@ export default function SleepChart({ sleepData }) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 p-6">
+    <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 min-w-0">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
         <div>
           <h2 className="text-lg font-bold text-slate-800">Sleep</h2>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -394,13 +394,13 @@ export default function SleepChart({ sleepData }) {
           </p>
         </div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" onClick={() => setWeekOffset(weekOffset - 1)} className="rounded-lg h-8 w-8">
+          <Button aria-label="Previous week" variant="ghost" size="icon" onClick={() => setWeekOffset(weekOffset - 1)} className="rounded-lg">
             <ChevronLeft className="w-4 h-4" />
           </Button>
-          <Button variant="ghost" onClick={() => setWeekOffset(0)} className="rounded-lg text-xs h-8 px-3">
+          <Button variant="ghost" onClick={() => setWeekOffset(0)} className="rounded-lg text-sm px-3">
             This week
           </Button>
-          <Button variant="ghost" size="icon" onClick={() => setWeekOffset(weekOffset + 1)} disabled={weekOffset >= 0} className="rounded-lg h-8 w-8">
+          <Button aria-label="Next week" variant="ghost" size="icon" onClick={() => setWeekOffset(weekOffset + 1)} disabled={weekOffset >= 0} className="rounded-lg">
             <ChevronRight className="w-4 h-4" />
           </Button>
         </div>
