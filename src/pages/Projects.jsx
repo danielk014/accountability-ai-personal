@@ -14,7 +14,7 @@ import {
   Sparkles, FolderKanban, MessageCircle,
   ChevronDown, CheckSquare, ArrowLeft,
   ChevronLeft, ChevronRight, Calendar as CalendarIcon,
-  GraduationCap, StickyNote, FileText, Clock,
+  GraduationCap, StickyNote, Clock,
   Target, ListTodo, BookOpen,
 } from "lucide-react";
 import { cn } from "@/lib/utils";

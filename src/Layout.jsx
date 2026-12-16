@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { createPageUrl } from "./utils";
-import { LayoutDashboard, MessageCircle, BarChart3, CalendarDays, User, DollarSign, FolderKanban, Dumbbell, Settings, Clock } from "lucide-react";
+import { LayoutDashboard, MessageCircle, BarChart3, User, DollarSign, FolderKanban, Dumbbell, Settings, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import FloatingChatBubble from "@/components/chat/FloatingChatBubble";
 import { useAuth } from "@/lib/AuthContext";
@@ -19,6 +19,7 @@ const navItems = [
 
 export default function Layout({ children, currentPageName }) {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [unread, setUnread] = useState(getUnreadCount);
 
   // Run reminder check every 30 s (skip when tab is hidden)
@@ -60,8 +61,21 @@ export default function Layout({ children, currentPageName }) {
             <span className="font-semibold text-[hsl(220,13%,10%)] text-[15px] tracking-tight hidden sm:block">Accountable</span>
           </div>
 
+          <label className="sr-only" htmlFor="mobile-page-navigation">Current page</label>
+          <select
+            id="mobile-page-navigation"
+            value={currentPageName}
+            onChange={event => navigate(createPageUrl(event.target.value))}
+            className="sm:hidden ml-3 flex-1 min-w-0 rounded-lg border border-[hsl(220,13%,89%)] bg-white px-3 py-2 text-sm font-medium text-[hsl(220,13%,18%)] outline-none focus:ring-2 focus:ring-[hsl(211,100%,50%)]/20"
+            aria-label="Navigate to page"
+          >
+            {[...navItems, { name: "Settings", page: "Settings" }].map(item => (
+              <option key={item.page} value={item.page}>{item.name}</option>
+            ))}
+          </select>
+
           <nav
-            className="flex items-center gap-0.5 overflow-x-auto scrollbar-hide min-w-0 overscroll-x-contain"
+            className="hidden sm:flex items-center gap-0.5 overflow-x-auto scrollbar-hide min-w-0 overscroll-x-contain"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             {navItems.map(item => {
@@ -72,6 +86,7 @@ export default function Layout({ children, currentPageName }) {
                   key={item.page}
                   to={createPageUrl(item.page)}
                   style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+                  aria-current={isActive ? "page" : undefined}
                   className={cn(
                     "relative flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-200 ease-[cubic-bezier(0.25,0.1,0.25,1)] flex-shrink-0 min-w-[44px] sm:min-w-0",
                     isActive
@@ -92,6 +107,7 @@ export default function Layout({ children, currentPageName }) {
             <Link
               to={createPageUrl("Settings")}
               style={{ touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+              aria-current={currentPageName === "Settings" ? "page" : undefined}
               className={cn(
                 "flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-200 flex-shrink-0 min-w-[44px] sm:min-w-0",
                 currentPageName === "Settings"

@@ -6,7 +6,7 @@ import {
   Plus, Trash2, Send, Loader2, Sparkles,
   AlertCircle, Pencil, Check, X, CheckSquare, Square,
   ChevronLeft, ChevronRight, Calendar, Repeat, History,
-  Paperclip, FileText, Image,
+  Paperclip, Image,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getUserPrefix } from "@/lib/userStore";
@@ -22,7 +22,9 @@ const EMPTY_FIN = () => ({ income_sources: [], recurring_expenses: [], wishlist_
 
 // Tag any items that predate the month-aware system with the current month
 function _migrateItems(fin) {
-  const now = new Date().toISOString().slice(0, 7);
+  // Keep this in the user's local month. toISOString() can select the wrong
+  // month around midnight in non-UTC time zones.
+  const now = toYYYYMM(new Date());
   const tag = items => (items || []).map(item => item.month ? item : { ...item, month: now });
   return {
     ...fin,
@@ -115,8 +117,8 @@ function autoPopulateCategory(items, month) {
   return [...items, ...newItems];
 }
 
-// Runs autoPopulateCategory for recurring expenses and wishlist.
-// For income, only items explicitly marked recurring: true are carried forward.
+// Carries forward recurring expenses and income explicitly marked recurring.
+// Wishlist entries, one-time payments, and fines remain in the month they were added.
 // Returns the same fin object if nothing changed.
 function autoPopulateMonthly(fin, month) {
   // Income: only copy items the user flagged as recurring
@@ -133,10 +135,10 @@ function autoPopulateMonthly(fin, month) {
     }
   }
   const recurring = autoPopulateCategory(fin.recurring_expenses, month);
-  const wishlist  = autoPopulateCategory(fin.wishlist_expenses, month);
-  const fines     = autoPopulateCategory(fin.fines_expenses || [], month);
-  if (income === fin.income_sources && recurring === fin.recurring_expenses && wishlist === fin.wishlist_expenses && fines === (fin.fines_expenses || [])) return fin;
-  return { ...fin, income_sources: income, recurring_expenses: recurring, wishlist_expenses: wishlist, fines_expenses: fines };
+  // Optional purchases and fines are not monthly commitments. Copying them
+  // forward silently turned a one-off item into a new future expense.
+  if (income === fin.income_sources && recurring === fin.recurring_expenses) return fin;
+  return { ...fin, income_sources: income, recurring_expenses: recurring };
 }
 
 // ── Currency config ───────────────────────────────────────────────────────────
@@ -153,6 +155,15 @@ const cs = (fin) => getCurrencyInfo(fin).symbol;
 const fmt = (n, fin) => { const { locale } = getCurrencyInfo(fin); return (parseFloat(n) || 0).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const fmtWhole = (n, fin) => { const { locale } = getCurrencyInfo(fin); return (parseFloat(n) || 0).toLocaleString(locale, { minimumFractionDigits: 0, maximumFractionDigits: 0 }); };
 const sum = (arr) => arr.reduce((s, e) => s + (parseFloat(e.amount) || 0), 0);
+const validAmount = (value) => {
+  const amount = typeof value === "number" ? value : Number(String(value).trim());
+  return Number.isFinite(amount) && amount > 0 ? amount : null;
+};
+const validDay = (value) => {
+  if (value === undefined || value === null || value === "" || Number(value) === 0) return null;
+  const day = Number(value);
+  return Number.isInteger(day) && day >= 1 && day <= 31 ? day : null;
+};
 function ordinal(n) {
   const s = ["th","st","nd","rd"], v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
@@ -179,8 +190,10 @@ function MonthNavigator({ value, onChange }) {
   return (
     <div className="flex items-center gap-1">
       <button
+        type="button"
         onClick={() => onChange(shiftMonth(value, -1))}
         className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition"
+        aria-label="Previous month"
       >
         <ChevronLeft className="w-4 h-4" />
       </button>
@@ -188,8 +201,10 @@ function MonthNavigator({ value, onChange }) {
         {monthLabel(value)}
       </span>
       <button
+        type="button"
         onClick={() => onChange(shiftMonth(value, 1))}
         className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition"
+        aria-label="Next month"
       >
         <ChevronRight className="w-4 h-4" />
       </button>
@@ -200,7 +215,7 @@ function MonthNavigator({ value, onChange }) {
 // ── Calendar day-of-month picker — portal-based so overflow-hidden can't clip it
 function DayPicker({ value, onChange, label = "Set date" }) {
   const [open, setOpen] = useState(false);
-  const [coords, setCoords] = useState({ top: 0, left: 0 });
+  const [coords, setCoords] = useState({ top: 0, left: 0, openAbove: false });
   const [display, setDisplay] = useState(() => { const d = new Date(); d.setDate(1); return d; });
   const btnRef = useRef(null);
 
@@ -208,7 +223,13 @@ function DayPicker({ value, onChange, label = "Set date" }) {
   const openPicker = () => {
     if (btnRef.current) {
       const r = btnRef.current.getBoundingClientRect();
-      setCoords({ top: r.top + window.scrollY - 6, left: r.left + window.scrollX });
+      const popupHeight = 320;
+      const openAbove = r.bottom + popupHeight > window.innerHeight && r.top > popupHeight;
+      setCoords({
+        top: openAbove ? r.top - 8 : r.bottom + 8,
+        left: Math.max(8, Math.min(r.left, window.innerWidth - 248)),
+        openAbove,
+      });
     }
     setOpen(o => !o);
   };
@@ -234,16 +255,16 @@ function DayPicker({ value, onChange, label = "Set date" }) {
   const popup = open && createPortal(
     <div
       id="fin-day-picker"
-      style={{ position: "absolute", top: coords.top, left: coords.left, zIndex: 9999, transform: "translateY(-100%)" }}
+      style={{ position: "fixed", top: coords.top, left: coords.left, zIndex: 9999, transform: coords.openAbove ? "translateY(-100%)" : undefined }}
       className="bg-white border border-slate-200 rounded-2xl shadow-2xl p-4 w-60"
     >
       {/* Month nav */}
       <div className="flex items-center justify-between mb-3">
-        <button onClick={() => setDisplay(new Date(year, month - 1, 1))} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition">
+        <button type="button" aria-label="Previous month" onClick={() => setDisplay(new Date(year, month - 1, 1))} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition">
           <ChevronLeft className="w-4 h-4" />
         </button>
         <span className="text-sm font-semibold text-slate-700">{monthName}</span>
-        <button onClick={() => setDisplay(new Date(year, month + 1, 1))} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition">
+        <button type="button" aria-label="Next month" onClick={() => setDisplay(new Date(year, month + 1, 1))} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition">
           <ChevronRight className="w-4 h-4" />
         </button>
       </div>
@@ -264,6 +285,7 @@ function DayPicker({ value, onChange, label = "Set date" }) {
           return (
             <button
               key={day}
+              type="button"
               onClick={() => { onChange(day); setOpen(false); }}
               className={cn(
                 "h-8 w-8 mx-auto rounded-full text-sm transition flex items-center justify-center",
@@ -277,7 +299,7 @@ function DayPicker({ value, onChange, label = "Set date" }) {
       </div>
 
       {value && (
-        <button onClick={() => { onChange(null); setOpen(false); }} className="w-full mt-3 text-xs text-slate-400 hover:text-red-400 transition text-center">
+        <button type="button" onClick={() => { onChange(null); setOpen(false); }} className="w-full mt-3 text-xs text-slate-400 hover:text-red-400 transition text-center">
           Clear date
         </button>
       )}
@@ -291,6 +313,8 @@ function DayPicker({ value, onChange, label = "Set date" }) {
         ref={btnRef}
         type="button"
         onClick={openPicker}
+        aria-expanded={open}
+        aria-controls="fin-day-picker"
         className={cn(
           "flex items-center gap-1.5 px-3 py-2.5 rounded-xl border text-sm bg-white transition whitespace-nowrap",
           value ? "border-indigo-300 text-indigo-700 font-medium" : "border-slate-200 text-slate-400 hover:border-indigo-300"
@@ -447,100 +471,118 @@ const FINANCIAL_TOOLS = [
   },
 ];
 
-function executeFinancialTool(name, input, update, selectedMonth) {
-  const fin = loadFin();
+function executeFinancialTool(name, input, fin, update, selectedMonth) {
   const month = selectedMonth || toYYYYMM(new Date());
+  const change = (patch) => {
+    const nextFin = { ...fin, ...patch };
+    update(patch);
+    return nextFin;
+  };
+  const outcome = (result, nextFin = fin) => ({ result, nextFin });
+  const createItem = () => {
+    const amount = validAmount(input.amount);
+    if (amount === null) return null;
+    return { id: uid(), name: String(input.name || "").trim(), amount, day: validDay(input.day), month };
+  };
   switch (name) {
     case "add_income_source": {
-      const item = { id: uid(), name: input.name, amount: parseFloat(input.amount), day: input.day || null, month };
-      update({ income_sources: [...fin.income_sources, item] });
-      return { success: true, added: { name: item.name, amount: item.amount } };
+      const item = createItem();
+      if (!item?.name) return outcome({ error: "Provide a name and an amount greater than zero." });
+      const nextFin = change({ income_sources: [...fin.income_sources, item] });
+      return outcome({ success: true, added: { name: item.name, amount: item.amount } }, nextFin);
     }
     case "add_expense": {
-      const item = { id: uid(), name: input.name, amount: parseFloat(input.amount), day: input.day || null, month };
+      const item = createItem();
+      if (!item?.name) return outcome({ error: "Provide a name and an amount greater than zero." });
       if (input.category === "one_time") {
-        update({ one_time_expenses: [...(fin.one_time_expenses || []), item] });
+        const nextFin = change({ one_time_expenses: [...(fin.one_time_expenses || []), item] });
+        return outcome({ success: true, added: { name: item.name, amount: item.amount, category: input.category } }, nextFin);
       } else if (input.category === "fines") {
-        update({ fines_expenses: [...(fin.fines_expenses || []), item] });
+        const nextFin = change({ fines_expenses: [...(fin.fines_expenses || []), item] });
+        return outcome({ success: true, added: { name: item.name, amount: item.amount, category: input.category } }, nextFin);
       } else {
         const key = input.category === "wishlist" ? "wishlist_expenses" : "recurring_expenses";
-        update({ [key]: [...fin[key], item] });
+        const nextFin = change({ [key]: [...fin[key], item] });
+        return outcome({ success: true, added: { name: item.name, amount: item.amount, category: input.category } }, nextFin);
       }
-      return { success: true, added: { name: item.name, amount: item.amount, category: input.category } };
     }
     case "delete_income_source": {
       const match = fin.income_sources.find(s => s.name.toLowerCase().includes(input.name.toLowerCase()));
-      if (!match) return { error: `No income source found matching "${input.name}"` };
-      update({ income_sources: fin.income_sources.filter(s => s.id !== match.id) });
-      return { success: true, deleted: match.name };
+      if (!match) return outcome({ error: `No income source found matching "${input.name}"` });
+      const nextFin = change({ income_sources: fin.income_sources.filter(s => s.id !== match.id) });
+      return outcome({ success: true, deleted: match.name }, nextFin);
     }
     case "delete_expense": {
       const match = [...fin.recurring_expenses, ...fin.wishlist_expenses, ...(fin.one_time_expenses || []), ...(fin.fines_expenses || [])].find(e => e.name.toLowerCase().includes(input.name.toLowerCase()));
-      if (!match) return { error: `No expense found matching "${input.name}"` };
-      update({
+      if (!match) return outcome({ error: `No expense found matching "${input.name}"` });
+      const nextFin = change({
         recurring_expenses: fin.recurring_expenses.filter(e => e.id !== match.id),
         wishlist_expenses:  fin.wishlist_expenses.filter(e => e.id !== match.id),
         one_time_expenses:  (fin.one_time_expenses || []).filter(e => e.id !== match.id),
         fines_expenses:     (fin.fines_expenses || []).filter(e => e.id !== match.id),
       });
-      return { success: true, deleted: match.name };
+      return outcome({ success: true, deleted: match.name }, nextFin);
     }
     case "update_expense": {
       const needle = input.name.toLowerCase();
+      const amount = input.new_amount !== undefined ? validAmount(input.new_amount) : undefined;
+      if (amount === null) return outcome({ error: "The updated amount must be greater than zero." });
       const applyUpdate = item => ({
         ...item,
         ...(input.new_name   !== undefined ? { name: input.new_name } : {}),
-        ...(input.new_amount !== undefined ? { amount: parseFloat(input.new_amount) } : {}),
-        ...(input.new_day    !== undefined ? { day: input.new_day || null } : {}),
+        ...(amount !== undefined ? { amount } : {}),
+        ...(input.new_day    !== undefined ? { day: validDay(input.new_day) } : {}),
       });
       // Try income sources first, then recurring, then wishlist
       let matched = fin.income_sources.find(s => s.name.toLowerCase().includes(needle));
       if (matched) {
-        update({ income_sources: fin.income_sources.map(s => s.id === matched.id ? applyUpdate(s) : s) });
-        return { success: true, updated: matched.name };
+        const nextFin = change({ income_sources: fin.income_sources.map(s => s.id === matched.id ? applyUpdate(s) : s) });
+        return outcome({ success: true, updated: matched.name }, nextFin);
       }
       matched = fin.recurring_expenses.find(e => e.name.toLowerCase().includes(needle));
       if (matched) {
-        update({ recurring_expenses: fin.recurring_expenses.map(e => e.id === matched.id ? applyUpdate(e) : e) });
-        return { success: true, updated: matched.name };
+        const nextFin = change({ recurring_expenses: fin.recurring_expenses.map(e => e.id === matched.id ? applyUpdate(e) : e) });
+        return outcome({ success: true, updated: matched.name }, nextFin);
       }
       matched = fin.wishlist_expenses.find(e => e.name.toLowerCase().includes(needle));
       if (matched) {
-        update({ wishlist_expenses: fin.wishlist_expenses.map(e => e.id === matched.id ? applyUpdate(e) : e) });
-        return { success: true, updated: matched.name };
+        const nextFin = change({ wishlist_expenses: fin.wishlist_expenses.map(e => e.id === matched.id ? applyUpdate(e) : e) });
+        return outcome({ success: true, updated: matched.name }, nextFin);
       }
       matched = (fin.one_time_expenses || []).find(e => e.name.toLowerCase().includes(needle));
       if (matched) {
-        update({ one_time_expenses: (fin.one_time_expenses || []).map(e => e.id === matched.id ? applyUpdate(e) : e) });
-        return { success: true, updated: matched.name };
+        const nextFin = change({ one_time_expenses: (fin.one_time_expenses || []).map(e => e.id === matched.id ? applyUpdate(e) : e) });
+        return outcome({ success: true, updated: matched.name }, nextFin);
       }
       matched = (fin.fines_expenses || []).find(e => e.name.toLowerCase().includes(needle));
       if (matched) {
-        update({ fines_expenses: (fin.fines_expenses || []).map(e => e.id === matched.id ? applyUpdate(e) : e) });
-        return { success: true, updated: matched.name };
+        const nextFin = change({ fines_expenses: (fin.fines_expenses || []).map(e => e.id === matched.id ? applyUpdate(e) : e) });
+        return outcome({ success: true, updated: matched.name }, nextFin);
       }
-      return { error: `No income or expense found matching "${input.name}"` };
+      return outcome({ error: `No income or expense found matching "${input.name}"` });
     }
     case "add_savings_deposit": {
-      const item = { id: uid(), name: input.name, amount: parseFloat(input.amount), day: input.day || null, month };
-      update({ savings_deposits: [...(fin.savings_deposits || []), item] });
-      return { success: true, added: { name: item.name, amount: item.amount } };
+      const item = createItem();
+      if (!item?.name) return outcome({ error: "Provide a name and an amount greater than zero." });
+      const nextFin = change({ savings_deposits: [...(fin.savings_deposits || []), item] });
+      return outcome({ success: true, added: { name: item.name, amount: item.amount } }, nextFin);
     }
     case "delete_savings_deposit": {
       const match = (fin.savings_deposits || []).find(s => s.name.toLowerCase().includes(input.name.toLowerCase()));
-      if (!match) return { error: `No savings deposit found matching "${input.name}"` };
-      update({ savings_deposits: (fin.savings_deposits || []).filter(s => s.id !== match.id) });
-      return { success: true, deleted: match.name };
+      if (!match) return outcome({ error: `No savings deposit found matching "${input.name}"` });
+      const nextFin = change({ savings_deposits: (fin.savings_deposits || []).filter(s => s.id !== match.id) });
+      return outcome({ success: true, deleted: match.name }, nextFin);
     }
     case "withdraw_savings": {
-      const item = { id: uid(), name: input.name, amount: parseFloat(input.amount), day: input.day || null, month };
-      update({ savings_withdrawals: [...(fin.savings_withdrawals || []), item] });
-      return { success: true, added: { name: item.name, amount: item.amount, type: "withdrawal" } };
+      const item = createItem();
+      if (!item?.name) return outcome({ error: "Provide a name and an amount greater than zero." });
+      const nextFin = change({ savings_withdrawals: [...(fin.savings_withdrawals || []), item] });
+      return outcome({ success: true, added: { name: item.name, amount: item.amount, type: "withdrawal" } }, nextFin);
     }
     case "list_financials":
-      return { income_sources: fin.income_sources, recurring_expenses: fin.recurring_expenses, wishlist_expenses: fin.wishlist_expenses, one_time_expenses: fin.one_time_expenses || [], fines_expenses: fin.fines_expenses || [], savings_deposits: fin.savings_deposits || [], savings_withdrawals: fin.savings_withdrawals || [] };
+      return outcome({ income_sources: fin.income_sources, recurring_expenses: fin.recurring_expenses, wishlist_expenses: fin.wishlist_expenses, one_time_expenses: fin.one_time_expenses || [], fines_expenses: fin.fines_expenses || [], savings_deposits: fin.savings_deposits || [], savings_withdrawals: fin.savings_withdrawals || [] });
     default:
-      return { error: `Unknown tool: ${name}` };
+      return outcome({ error: `Unknown tool: ${name}` });
   }
 }
 
@@ -562,6 +604,7 @@ async function financialAgenticLoop(history, fin, update, selectedMonth) {
     return { role: m.role, content: m.content };
   });
 
+  let workingFin = fin;
   for (let turn = 0; turn < 8; turn++) {
     const response = await fetch('/api/claude', {
       method: 'POST',
@@ -583,7 +626,8 @@ async function financialAgenticLoop(history, fin, update, selectedMonth) {
     const toolResults = [];
     for (const block of data.content) {
       if (block.type === 'tool_use') {
-        const result = executeFinancialTool(block.name, block.input, update, selectedMonth);
+        const { result, nextFin } = executeFinancialTool(block.name, block.input, workingFin, update, selectedMonth);
+        workingFin = nextFin;
         toolResults.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(result) });
       }
     }
@@ -601,7 +645,8 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
   const sym = cs(fin);
 
   const submit = () => {
-    if (!name.trim() || !amount) return;
+    const parsedAmount = validAmount(amount);
+    if (!name.trim() || parsedAmount === null) return;
     // Duplicate detection across all categories for this month
     if (fin) {
       const allItems = [
@@ -623,7 +668,7 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
         if (!confirmed) return;
       }
     }
-    const item = { id: uid(), name: name.trim(), amount: parseFloat(amount), day: day || null, month: month || toYYYYMM(new Date()) };
+    const item = { id: uid(), name: name.trim(), amount: parsedAmount, day: validDay(day), month: month || toYYYYMM(new Date()) };
     if (showRecurring) item.recurring = recurring;
     onAdd(item);
     setName(""); setAmount(""); setDay(null); setRecurring(false);
@@ -673,7 +718,7 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
       )}
       <button
         onClick={submit}
-        disabled={!name.trim() || !amount}
+        disabled={!name.trim() || validAmount(amount) === null}
         className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium disabled:opacity-30 transition flex items-center gap-1.5"
       >
         <Plus className="w-4 h-4" /> Add
@@ -713,8 +758,9 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
   };
 
   const save = () => {
-    if (!name.trim() || !amount) return;
-    onUpdate({ ...item, name: name.trim(), amount: parseFloat(amount), day: day ? parseInt(day) : null });
+    const parsedAmount = validAmount(amount);
+    if (!name.trim() || parsedAmount === null) return;
+    onUpdate({ ...item, name: name.trim(), amount: parsedAmount, day: validDay(day) });
     setEditing(false);
   };
 
@@ -1121,14 +1167,13 @@ function OverviewTab({ fin, selectedMonth }) {
 
   const incomeItems  = byMonth(fin.income_sources);
   const income       = yearly ? sum(byYear(fin.income_sources))    : sum(incomeItems);
-  const recurring    = yearly ? sum(byMonth(fin.recurring_expenses)) * 12 : sum(byMonth(fin.recurring_expenses));
+  const recurring    = yearly ? sum(byYear(fin.recurring_expenses)) : sum(byMonth(fin.recurring_expenses));
   const fines        = yearly ? sum(byYear(fin.fines_expenses || [])) : sum(byMonth(fin.fines_expenses));
   const oneTime      = yearly ? sum(byYear(fin.one_time_expenses || [])) : sum(byMonth(fin.one_time_expenses));
   const totalExp     = recurring + oneTime + fines;
   const savings      = income - totalExp;
-  const baseIncome   = sum(incomeItems);
-  const rate = baseIncome > 0
-    ? (((baseIncome - sum(byMonth(fin.recurring_expenses)) - sum(byMonth(fin.one_time_expenses)) - sum(byMonth(fin.fines_expenses || []))) / baseIncome) * 100).toFixed(1)
+  const rate = income > 0
+    ? ((savings / income) * 100).toFixed(1)
     : 0;
 
   return (
@@ -1154,7 +1199,7 @@ function OverviewTab({ fin, selectedMonth }) {
             <span className="text-sm font-bold text-emerald-600 whitespace-nowrap ml-2">+{sym}{fmt(income, fin)}</span>
           </div>
           <div className="flex justify-between items-center py-2.5 border-b border-slate-100">
-            <span className="text-sm text-slate-500 flex items-center gap-2 flex-shrink-0"><TrendingDown className="w-4 h-4 text-rose-500" />{yearly ? "Recurring (×12)" : "Fixed Expenses"}</span>
+            <span className="text-sm text-slate-500 flex items-center gap-2 flex-shrink-0"><TrendingDown className="w-4 h-4 text-rose-500" />{yearly ? `Recurring (${currentYear})` : "Fixed Expenses"}</span>
             <span className="text-sm font-bold text-rose-500 whitespace-nowrap ml-2">-{sym}{fmt(recurring, fin)}</span>
           </div>
           {oneTime > 0 && (
@@ -1704,14 +1749,14 @@ export default function Financials() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto px-4 py-8">
+    <div className="max-w-4xl mx-auto px-4 py-6 sm:py-8">
       {/* Header */}
       <div className="mb-6 flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Financials</h1>
           <p className="text-slate-400 text-sm mt-1">Track income and expenses by month</p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex w-full sm:w-auto items-center justify-between sm:justify-end gap-2">
           <select
             value={fin.currency || "EUR"}
             onChange={e => {
@@ -1734,13 +1779,16 @@ export default function Financials() {
       <SummaryCards fin={fin} selectedMonth={selectedMonth} />
 
       {/* Tab bar */}
-      <div className="flex gap-1 border-b border-slate-200 mb-6 overflow-x-auto scrollbar-hide overscroll-x-contain" style={{ touchAction: 'pan-x' }}>
+      <div className="flex gap-1 border-b border-slate-200 mb-6 overflow-x-auto scrollbar-hide overscroll-x-contain" style={{ touchAction: 'pan-x' }} role="tablist" aria-label="Financial sections">
         {TABS.map(tab => (
           <button
             key={tab}
+            type="button"
             onClick={() => setActiveTab(tab)}
+            role="tab"
+            aria-selected={activeTab === tab}
             className={cn(
-              "px-4 py-2.5 text-sm font-medium rounded-t-lg transition-all -mb-px border-b-2",
+              "flex-shrink-0 px-4 py-2.5 text-sm font-medium rounded-t-lg transition-all -mb-px border-b-2",
               activeTab === tab
                 ? "text-indigo-600 border-indigo-600 bg-indigo-50/60"
                 : "text-slate-500 border-transparent hover:text-slate-700 hover:bg-slate-50"

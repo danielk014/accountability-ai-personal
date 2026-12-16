@@ -11,7 +11,7 @@ import TaskSidebar from "@/components/schedule/TaskSidebar.jsx";
 import TaskFormDialog from "@/components/tasks/TaskFormDialog.jsx";
 import CalendarPicker from "@/components/schedule/CalendarPicker.jsx";
 import CalendarView from "./CalendarView";
-import { loadBlocks, getDateStr } from "./storage";
+import { loadBlocks } from "./storage";
 
 export default function CombinedCalendarView({ onDaySelect, forceView }) {
   const [internalView, setInternalView] = useState("day");

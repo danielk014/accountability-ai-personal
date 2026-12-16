@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { createPageUrl } from "@/utils";
 import { Eye, EyeOff, Loader2, AlertTriangle } from "lucide-react";
 import { supabase, supabaseMisconfigured } from "@/api/supabaseClient";
+import { cn } from "@/lib/utils";
 
 export default function Login() {
   const { login, register, isPasswordRecovery, clearPasswordRecovery } = useAuth();
