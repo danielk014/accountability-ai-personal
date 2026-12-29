@@ -47,7 +47,7 @@ export default function LifeLessonsView() {
     lesson: '',
     context: '',
     category: 'General',
-    source: '',
+    source: '', application: '',
   });
 
   const titleRef = useRef(null);
@@ -69,7 +69,7 @@ export default function LifeLessonsView() {
   }, [loadFromStorage]);
 
   function resetForm() {
-    setForm({ title: '', lesson: '', context: '', category: 'General', source: '' });
+    setForm({ title: '', lesson: '', context: '', category: 'General', source: '', application: '' });
     setEditingId(null);
     setShowAdd(false);
   }
@@ -103,7 +103,7 @@ export default function LifeLessonsView() {
       lesson: lesson.lesson,
       context: lesson.context || '',
       category: lesson.category || 'General',
-      source: lesson.source || '',
+      source: lesson.source || '', application: lesson.application || '',
     });
     setEditingId(lesson.id);
     setShowAdd(true);
@@ -130,7 +130,7 @@ export default function LifeLessonsView() {
     if (filterCategory !== 'All' && l.category !== filterCategory) return false;
     if (search) {
       const s = search.toLowerCase();
-      return l.title.toLowerCase().includes(s) || l.lesson.toLowerCase().includes(s) || (l.context || '').toLowerCase().includes(s);
+      return [l.title,l.lesson,l.context,l.application,l.source].some(value => value?.toLowerCase().includes(s));
     }
     return true;
   });
@@ -175,6 +175,9 @@ export default function LifeLessonsView() {
             placeholder="Context: What happened that taught you this? (optional)"
             rows={2}
           />
+          <input className="ll-form-input" aria-label="One way to apply this" value={form.application}
+            placeholder="One thing I’ll try next time (optional)"
+            onChange={e => setForm(f => ({...f,application:e.target.value}))}/>
           <div className="ll-form-row">
             <div className="ll-form-field">
               <label className="ll-form-label">Category</label>
@@ -239,7 +242,7 @@ export default function LifeLessonsView() {
           const isExpanded = expandedId === lesson.id;
           const catColor = CATEGORY_COLORS[lesson.category] || '#64748b';
           return (
-            <div key={lesson.id} className="ll-card" onClick={() => setExpandedId(isExpanded ? null : lesson.id)}>
+            <div key={lesson.id} className="ll-card">
               <div className="ll-card-accent" style={{ background: catColor }} />
               <div className="ll-card-content">
                 <div className="ll-card-top">
@@ -253,7 +256,8 @@ export default function LifeLessonsView() {
                   )}
                 </div>
 
-                <h3 className="ll-card-title">{lesson.title}</h3>
+                <h3 className="ll-card-title"><button className="w-full text-left" aria-expanded={isExpanded}
+                  onClick={() => setExpandedId(isExpanded ? null : lesson.id)}>{lesson.title}</button></h3>
 
                 <p className={`ll-card-lesson ${isExpanded ? '' : 'collapsed'}`}>
                   {lesson.lesson}
@@ -261,6 +265,7 @@ export default function LifeLessonsView() {
 
                 {isExpanded && (
                   <div className="ll-card-expanded">
+                    {lesson.application && <div className="rounded-xl bg-blue-50 text-blue-900 p-4 mb-4"><strong>Next time</strong><p>{lesson.application}</p></div>}
                     {lesson.context && (
                       <div className="ll-card-context">
                         <span className="ll-card-context-label">Context:</span>
@@ -296,9 +301,11 @@ export default function LifeLessonsView() {
                   </div>
                 )}
 
-                {!isExpanded && lesson.lesson.length > 120 && (
-                  <span className="ll-card-expand-hint">tap to expand</span>
-                )}
+                <button className="ll-read" aria-expanded={isExpanded} onClick={e=>{
+                  const card = e.currentTarget.closest('.ll-card');
+                  setExpandedId(isExpanded ? null : lesson.id);
+                  requestAnimationFrame(()=>card.scrollIntoView({block:'start'}));
+                }}>{isExpanded ? 'Close lesson ↑' : 'Read lesson →'}</button>
               </div>
             </div>
           );

@@ -55,7 +55,7 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
     // Count completed todos for this day
     const dayTodos = completedTodos.filter(t => {
       const ts = t.completed_at || t.created_at || "";
-      return ts.startsWith(dayStr);
+      return Number.isFinite(Date.parse(ts)) && format(new Date(ts),'yyyy-MM-dd') === dayStr;
     });
 
     const completedTaskCount = dayCompletions.length + dayTodos.length;
@@ -64,7 +64,9 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
       day: dayName,
       date: dayStr,
       tasks: completedTaskCount,
-      completions: dayCompletions,
+      completions: [...dayCompletions, ...dayTodos.map(t => ({
+        id: 'todo-' + t.id, task_name:t.name, completed_at:format(new Date(t.completed_at),'HH:mm')
+      }))],
       todos: dayTodos,
     };
   });
@@ -73,7 +75,7 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
     <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 min-w-0">
       <div className="flex flex-wrap gap-3 items-center justify-between mb-6">
         <div>
-          <h2 className="text-lg font-bold text-slate-800">Last 7 Days Activity</h2>
+          <h2 className="text-lg font-bold text-slate-800">Weekly activity</h2>
           <p className="text-xs text-slate-500 mt-1">
             {format(weekStart, "MMM d")} – {format(addDays(weekStart, 6), "MMM d")}
           </p>
@@ -130,7 +132,7 @@ export default function TimeActivityChart({ tasks, completions = [], completedTo
         <div className="mt-6 p-4 rounded-xl bg-slate-50 border border-slate-100">
           <div className="flex items-center justify-between mb-4">
             <p className="text-sm font-semibold text-slate-800">
-              {format(new Date(expandedDay), "EEEE, MMM d")} Schedule
+              {format(new Date(expandedDay+'T12:00:00'), "EEEE, MMM d")} Schedule
             </p>
             <button onClick={() => setExpandedDay(null)} className="text-slate-400 hover:text-slate-600">
               <ChevronDown className="w-4 h-4 rotate-180" />

@@ -6,6 +6,9 @@ import { useAuth } from '@/lib/AuthContext';
 import { checkReminders, getUnreadCount, clearUnread } from '@/lib/reminderEngine';
 import { preloadPage } from '@/lib/page-loaders';
 
+import { FocusClock } from '@/components/Focus';
+import '@/life.css';
+
 const FloatingChatBubble = lazy(() => import('@/components/chat/FloatingChatBubble'));
 const navItems = [
   { name: 'Overview', mobile: 'Today', icon: LayoutDashboard, page: 'Dashboard' },
@@ -69,6 +72,7 @@ export default function Layout({ children, currentPageName }) {
 
   return (
     <div className="app-shell">
+      <FocusClock id={user?.id}/>
       <a href="#main-content" className="skip-link">Skip to content</a>
       <aside className="app-sidebar">
         <Link to="/Dashboard" className="app-brand"><span className="brand-mark"><Check size={23} strokeWidth={3} /></span>Accountable<span className="brand-dot">.</span></Link>

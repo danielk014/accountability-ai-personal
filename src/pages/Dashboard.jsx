@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { format } from "date-fns";
-import { Plus, Flag, Trash2, Pencil, Check, Bell, Timer, Play, Pause, RotateCcw, SkipForward, Settings2, ChevronDown, ChevronUp, X, BookOpen, GripVertical } from "lucide-react";
+import { format, addDays } from "date-fns";
+import { Plus, Flag, Trash2, Pencil, Bell, BookOpen, GripVertical } from "lucide-react";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
 import { Button } from "@/components/ui/button";
 import { AnimatePresence, motion } from "framer-motion";
@@ -203,284 +203,8 @@ function BookFormDialog({ open, onOpenChange, onSubmit, item }) {
   );
 }
 
-// ── Pomodoro Widget ──────────────────────────────────────────────────────────
-const POMO_MODES = [
-  { key: "focus", label: "Focus", color: "from-[#FF3B30] to-[#FF9500]", text: "text-[#FF3B30]", defaultMin: 25 },
-  { key: "short", label: "Short Break", color: "from-[#34C759] to-[#30D158]", text: "text-[#34C759]", defaultMin: 5 },
-  { key: "long", label: "Long Break", color: "from-[#007AFF] to-[#5856D6]", text: "text-[#007AFF]", defaultMin: 15 },
-];
-function padTwo(n) { return String(n).padStart(2, "0"); }
-
-const POMO_KEY = 'pomo_state_v1';
-function loadPomoState() {
-  try { return JSON.parse(localStorage.getItem(POMO_KEY) || 'null'); } catch { return null; }
-}
-function savePomoState(state) {
-  try { localStorage.setItem(POMO_KEY, JSON.stringify(state)); } catch {}
-}
-
-function playBell() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    // Three bell rings — each has fundamental + harmonics with natural decay
-    [0, 0.55, 1.1].forEach(ringOffset => {
-      [[800, 0.5], [1600, 0.25], [2400, 0.12]].forEach(([freq, vol]) => {
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = "sine";
-        osc.frequency.value = freq;
-        gain.gain.setValueAtTime(vol, ctx.currentTime + ringOffset);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + ringOffset + 0.9);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start(ctx.currentTime + ringOffset);
-        osc.stop(ctx.currentTime + ringOffset + 0.9);
-      });
-    });
-  } catch {}
-}
-
-function PomodoroWidget({ onComplete }) {
-  const [modeKey, setModeKey] = useState("focus");
-  const [durations, setDurations] = useState({ focus: 25, short: 5, long: 15 });
-  const [secondsLeft, setSecondsLeft] = useState(25 * 60);
-  const [running, setRunning] = useState(false);
-  const [sessions, setSessions] = useState(0);
-  const [showSettings, setShowSettings] = useState(false);
-  const [settingDraft, setSettingDraft] = useState({ focus: 25, short: 5, long: 15 });
-  const intervalRef = useRef(null);
-  // Wall-clock refs so we can recover exact remaining time across navigation
-  const startTimeRef = useRef(null);    // Date.now() when the current run began
-  const secsAtStartRef = useRef(null);  // secondsLeft at that moment
-
-  const mode = POMO_MODES.find(m => m.key === modeKey);
-  const totalSeconds = durations[modeKey] * 60;
-  const progress = 1 - secondsLeft / totalSeconds;
-
-  // ── Restore persisted state on mount ──────────────────────────────────────
-  useEffect(() => {
-    const saved = loadPomoState();
-    if (!saved) return;
-    const d = saved.durations || { focus: 25, short: 5, long: 15 };
-    const mk = saved.modeKey || "focus";
-    setDurations(d);
-    setSettingDraft(d);
-    setModeKey(mk);
-    setSessions(saved.sessions || 0);
-
-    if (saved.running && saved.startTime != null && saved.secsAtStart != null) {
-      const elapsed = Math.floor((Date.now() - saved.startTime) / 1000);
-      const remaining = saved.secsAtStart - elapsed;
-      if (remaining > 0) {
-        // Timer was running while we were away — resume with correct time
-        startTimeRef.current = saved.startTime;
-        secsAtStartRef.current = saved.secsAtStart;
-        setSecondsLeft(remaining);
-        setRunning(true);
-      } else {
-        // Timer finished while navigated away
-        setSecondsLeft(0);
-        setRunning(false);
-        if (mk === "focus") setSessions(s => s + 1);
-        savePomoState({ ...saved, running: false, secondsLeft: 0, startTime: null, secsAtStart: null });
-      }
-    } else {
-      setSecondsLeft(saved.secondsLeft ?? (d[mk] || 25) * 60);
-      setRunning(false);
-    }
-  }, []); // only on mount
-
-  // ── Persist state whenever something meaningful changes ────────────────────
-  useEffect(() => {
-    if (running) {
-      savePomoState({
-        modeKey, durations, sessions,
-        running: true,
-        startTime: startTimeRef.current,
-        secsAtStart: secsAtStartRef.current,
-      });
-    } else {
-      savePomoState({ modeKey, durations, sessions, running: false, secondsLeft });
-    }
-  }, [modeKey, durations, sessions, running, secondsLeft]);
-
-  // ── Wall-clock-based timer interval ───────────────────────────────────────
-  useEffect(() => {
-    if (running) {
-      // Set refs only when starting fresh (not when restoring from localStorage)
-      if (startTimeRef.current === null) {
-        startTimeRef.current = Date.now();
-        secsAtStartRef.current = secondsLeft;
-      }
-      intervalRef.current = setInterval(() => {
-        const elapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
-        const remaining = (secsAtStartRef.current || 0) - elapsed;
-        if (remaining <= 0) {
-          clearInterval(intervalRef.current);
-          setSecondsLeft(0);
-          setRunning(false);
-          startTimeRef.current = null;
-          secsAtStartRef.current = null;
-          if (modeKey === "focus") setSessions(n => n + 1);
-          playBell();
-          onComplete?.(modeKey);
-        } else {
-          setSecondsLeft(remaining);
-        }
-      }, 500);
-    } else {
-      clearInterval(intervalRef.current);
-      startTimeRef.current = null;
-      secsAtStartRef.current = null;
-    }
-    return () => clearInterval(intervalRef.current);
-  }, [running, modeKey]);
-
-  function switchMode(key) {
-    startTimeRef.current = null;
-    secsAtStartRef.current = null;
-    setModeKey(key);
-    setRunning(false);
-    setSecondsLeft(durations[key] * 60);
-  }
-
-  function reset() {
-    startTimeRef.current = null;
-    secsAtStartRef.current = null;
-    setRunning(false);
-    setSecondsLeft(durations[modeKey] * 60);
-  }
-
-  function skip() {
-    startTimeRef.current = null;
-    secsAtStartRef.current = null;
-    setRunning(false);
-    if (modeKey === "focus") {
-      const n = sessions + 1;
-      setSessions(n);
-      const nextMode = n % 4 === 0 ? "long" : "short";
-      setModeKey(nextMode);
-      setSecondsLeft(durations[nextMode] * 60);
-    } else {
-      setModeKey("focus");
-      setSecondsLeft(durations["focus"] * 60);
-    }
-  }
-
-  function saveSettings() {
-    startTimeRef.current = null;
-    secsAtStartRef.current = null;
-    setDurations(settingDraft);
-    setSecondsLeft(settingDraft[modeKey] * 60);
-    setRunning(false);
-    setShowSettings(false);
-  }
-
-  const mins = Math.floor(secondsLeft / 60);
-  const secs = secondsLeft % 60;
-  const R = 80;
-  const circ = 2 * Math.PI * R;
-  const dash = circ * (1 - progress);
-
-  return (
-    <div className="bg-white border border-[hsl(220,13%,93%)] rounded-2xl p-5 shadow-sm shadow-black/[0.04]">
-      <div className="flex items-center justify-between mb-4">
-        <p className="text-sm text-[hsl(220,9%,46%)]">{sessions} session{sessions !== 1 ? "s" : ""} completed</p>
-        <button onClick={() => { setShowSettings(s => !s); setSettingDraft({ ...durations }); }}
-          className="p-1.5 rounded-lg hover:bg-[hsl(220,14%,96%)] text-[hsl(220,9%,55%)] hover:text-[hsl(220,9%,30%)] transition-all duration-200">
-          <Settings2 className="w-4 h-4" />
-        </button>
-      </div>
-
-      {showSettings && (
-        <div className="bg-[hsl(220,14%,96%)] border border-[hsl(220,13%,93%)] rounded-xl p-4 mb-4">
-          <p className="text-xs font-bold text-[hsl(220,9%,30%)] mb-3">Timer Settings (minutes)</p>
-          {[{ key: "focus", label: "Focus" }, { key: "short", label: "Short Break" }, { key: "long", label: "Long Break" }].map(({ key, label }) => (
-            <div key={key} className="flex items-center justify-between mb-2">
-              <span className="text-sm text-[hsl(220,9%,40%)]">{label}</span>
-              <div className="flex items-center gap-2">
-                <button onClick={() => setSettingDraft(d => ({ ...d, [key]: Math.max(1, d[key] - 1) }))}
-                  className="w-6 h-6 rounded-lg bg-[hsl(220,13%,90%)] hover:bg-[hsl(220,13%,85%)] text-[hsl(220,9%,30%)] font-bold flex items-center justify-center text-sm transition">−</button>
-                <span className="w-7 text-center text-sm font-bold text-[hsl(220,13%,10%)]">{settingDraft[key]}</span>
-                <button onClick={() => setSettingDraft(d => ({ ...d, [key]: Math.min(90, d[key] + 1) }))}
-                  className="w-6 h-6 rounded-lg bg-[hsl(220,13%,90%)] hover:bg-[hsl(220,13%,85%)] text-[hsl(220,9%,30%)] font-bold flex items-center justify-center text-sm transition">+</button>
-              </div>
-            </div>
-          ))}
-          <button onClick={saveSettings}
-            className="w-full mt-2 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 transition flex items-center justify-center gap-1.5">
-            <Check className="w-3.5 h-3.5" /> Save
-          </button>
-        </div>
-      )}
-
-      {/* Mode tabs */}
-      <div className="flex gap-1.5 mb-5 bg-[hsl(220,14%,96%)] border border-[hsl(220,13%,93%)] rounded-xl p-1">
-        {POMO_MODES.map(m => (
-          <button key={m.key} onClick={() => switchMode(m.key)}
-            className={cn("flex-1 py-1.5 rounded-lg text-xs font-semibold transition-all",
-              modeKey === m.key ? `bg-gradient-to-r ${m.color} text-white shadow-sm` : "text-[hsl(220,9%,46%)] hover:text-[hsl(220,9%,30%)]"
-            )}>{m.label}</button>
-        ))}
-      </div>
-
-      {/* Timer + controls in a row */}
-      <div className="flex items-center gap-5">
-        {/* SVG Timer */}
-        <div className="relative flex-shrink-0">
-          <svg width="180" height="180" className="-rotate-90">
-            <circle cx="90" cy="90" r={R} fill="none" stroke="#e2e8f0" strokeWidth="8" />
-            <circle cx="90" cy="90" r={R} fill="none" strokeWidth="8"
-              stroke="url(#pgrd)"
-              strokeDasharray={circ}
-              strokeDashoffset={dash}
-              strokeLinecap="round"
-              style={{ transition: "stroke-dashoffset 0.5s ease" }}
-            />
-            <defs>
-              <linearGradient id="pgrd" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor={modeKey === "focus" ? "#FF3B30" : modeKey === "short" ? "#34C759" : "#007AFF"} />
-                <stop offset="100%" stopColor={modeKey === "focus" ? "#FF9500" : modeKey === "short" ? "#30D158" : "#5856D6"} />
-              </linearGradient>
-            </defs>
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-4xl font-bold text-[hsl(220,13%,10%)] tabular-nums">{padTwo(mins)}:{padTwo(secs)}</span>
-            <span className={cn("text-xs font-semibold mt-0.5", mode.text)}>{mode.label}</span>
-          </div>
-        </div>
-
-        {/* Controls + dots */}
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center gap-2">
-            <button onClick={reset}
-              className="w-9 h-9 rounded-full bg-[hsl(220,14%,94%)] hover:bg-[hsl(220,13%,90%)] flex items-center justify-center text-[hsl(220,9%,46%)] transition">
-              <RotateCcw className="w-4 h-4" />
-            </button>
-            <button onClick={() => setRunning(r => !r)}
-              className={cn("w-14 h-14 rounded-full bg-gradient-to-br text-white shadow-md hover:shadow-lg hover:scale-105 transition-all flex items-center justify-center", mode.color)}>
-              {running ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6 ml-0.5" />}
-            </button>
-            <button onClick={skip}
-              className="w-9 h-9 rounded-full bg-[hsl(220,14%,94%)] hover:bg-[hsl(220,13%,90%)] flex items-center justify-center text-[hsl(220,9%,46%)] transition">
-              <SkipForward className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="flex gap-1.5">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className={cn("w-2.5 h-2.5 rounded-full transition-all",
-                i < sessions % 4 ? `bg-gradient-to-br ${mode.color}` : "bg-[hsl(220,13%,90%)]"
-              )} />
-            ))}
-          </div>
-          <p className="text-xs text-[hsl(220,9%,55%)]">{4 - (sessions % 4)} more until long break</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Dashboard ────────────────────────────────────────────────────────────────
+import DailyTools from '@/components/DailyTools';
+import { applies } from '@/components/daytracker/schedule';
 function isUpcomingInFiveMinutes(scheduledTime) {
   if (!scheduledTime) return false;
   const now = new Date();
@@ -498,36 +222,10 @@ export default function Dashboard() {
   const [editingTodo, setEditingTodo] = useState(null);
   const [showBookForm, setShowBookForm] = useState(false);
   const [editingBook, setEditingBook] = useState(null);
-  const [showPomodoro, setShowPomodoro] = useState(() => {
-    try { return localStorage.getItem('pomo_open_v1') === 'true'; } catch { return false; }
-  });
-  const [pomoFinished, setPomoFinished] = useState(() => {
-    try { return JSON.parse(localStorage.getItem('pomo_finished_notif') || 'null'); } catch { return null; }
-  });
   const [, setTick] = useState(0);
-
-  function handlePomoToggle() {
-    setShowPomodoro(p => {
-      const next = !p;
-      try { localStorage.setItem('pomo_open_v1', String(next)); } catch {}
-      return next;
-    });
-  }
-
-  function handlePomoComplete(mode) {
-    const notif = { mode, time: Date.now() };
-    setPomoFinished(notif);
-    try { localStorage.setItem('pomo_finished_notif', JSON.stringify(notif)); } catch {}
-    toast.success(mode === 'focus' ? '🎉 Focus session done! Take a break.' : '⏰ Break over — back to work!', { duration: 6000 });
-  }
-
-  function dismissPomoNotif() {
-    setPomoFinished(null);
-    try { localStorage.removeItem('pomo_finished_notif'); } catch {}
-  }
   const queryClient = useQueryClient();
   const today = format(new Date(), "yyyy-MM-dd");
-  const tomorrow = format(new Date(Date.now() + 86400000), "yyyy-MM-dd");
+  const tomorrow = format(addDays(new Date(),1), "yyyy-MM-dd");
 
   // Re-render every minute so the "upcoming in 5 min" highlight stays current
   useEffect(() => {
@@ -565,19 +263,7 @@ export default function Dashboard() {
   const todayCompletions = completions.filter(c => c.completed_date === today);
   const completedTaskIds = new Set(todayCompletions.map(c => c.task_id));
 
-  const dayOfWeek = format(new Date(), "EEEE").toLowerCase();
-  const isWeekday = !["saturday", "sunday"].includes(dayOfWeek);
-  const todaysTasks = activeTasks.filter(t => {
-    // Don't show recurring tasks that haven't started yet (future scheduled_date)
-    if (t.scheduled_date && t.scheduled_date > today && t.frequency !== "once") return false;
-    if (t.frequency === "once") return t.scheduled_date === today;
-    if (t.frequency === "daily") return true;
-    if (t.frequency === "weekdays") return isWeekday;
-    if (t.frequency === "weekends") return !isWeekday;
-    if (t.frequency === dayOfWeek) return true;
-    return false;
-  });
-
+  const todaysTasks = activeTasks.filter(t => applies(t,today));
   const completedToday = todaysTasks.filter(t => completedTaskIds.has(t.id)).length;
 
   const createTaskMutation = useMutation({
@@ -669,18 +355,8 @@ export default function Dashboard() {
     return !completions.some(c => c.task_id === t.id);
   });
 
-  const tomorrowDayOfWeek = format(new Date(Date.now() + 86400000), "EEEE").toLowerCase();
-  const isTomorrowWeekday = !["saturday", "sunday"].includes(tomorrowDayOfWeek);
   const tomorrowsTasks = activeTasks
-    .filter(t => {
-      if (t.scheduled_date && t.scheduled_date > tomorrow && t.frequency !== "once") return false;
-      if (t.frequency === "once") return t.scheduled_date === tomorrow;
-      if (t.frequency === "daily") return true;
-      if (t.frequency === "weekdays") return isTomorrowWeekday;
-      if (t.frequency === "weekends") return !isTomorrowWeekday;
-      if (t.frequency === tomorrowDayOfWeek) return true;
-      return false;
-    })
+    .filter(t=>applies(t,tomorrow))
     .sort((a, b) => (a.scheduled_time || "99:99").localeCompare(b.scheduled_time || "99:99"));
 
   // ── To-Do List ───────────────────────────────────────────────────────────
@@ -809,41 +485,7 @@ export default function Dashboard() {
       </div>
 
       {activeTab === "home" && <div className="dashboard-grid">
-      {/* ── Pomodoro Timer ── */}
-      <section className="surface-card dashboard-focus">
-        <button
-          onClick={handlePomoToggle}
-          className="flex items-center gap-2 mb-4 group"
-        >
-          <h2 className="text-lg font-semibold text-[hsl(220,13%,10%)]">Pomodoro Timer</h2>
-          <span className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FF3B30]/[0.08] text-[#FF3B30] text-xs font-semibold border border-[#FF3B30]/15 hover:bg-[#FF3B30]/[0.12] transition-all duration-200">
-            <Timer className="w-3.5 h-3.5" />
-            {showPomodoro ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-          </span>
-        </button>
-
-        {/* Completion notification banner */}
-        {pomoFinished && (
-          <div className="flex items-center justify-between gap-3 mb-3 px-4 py-3 rounded-xl bg-[#34C759]/[0.08] border border-[#34C759]/15 text-[#248A3D] text-sm font-medium">
-            <span>
-              {pomoFinished.mode === 'focus' ? '🎉 Focus session complete! Time for a break.' : '⏰ Break finished — ready to focus?'}
-            </span>
-            <button onClick={dismissPomoNotif} className="text-[#34C759] hover:text-[#248A3D] transition-all duration-200 flex-shrink-0">
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
-
-        {showPomodoro && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-          >
-            <PomodoroWidget onComplete={handlePomoComplete} />
-          </motion.div>
-        )}
-      </section>
+      {user?.id && <DailyTools key={user.id} date={today}/>}
 
       {/* ── Today's Tasks ── */}
       <section className="surface-card dashboard-tasks">

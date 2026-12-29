@@ -281,7 +281,7 @@ function ExerciseCard({ exercise, dayConfig, weightUnit, onDelete, onAddSet, onD
   function handleAddSet(e) {
     e.preventDefault();
     if (!setForm.weight || !setForm.reps) return;
-    onAddSet(exercise.id, { id: generateId(), weight: parseFloat(setForm.weight), reps: parseInt(setForm.reps, 10) });
+    onAddSet(exercise.id, { id: generateId(), date: format(new Date(), 'yyyy-MM-dd'), weight: parseFloat(setForm.weight), reps: parseInt(setForm.reps, 10) });
     setSetForm({ weight: "", reps: "" });
     setAddingSet(false);
   }

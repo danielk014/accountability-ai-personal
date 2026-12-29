@@ -1,66 +1,23 @@
 import React, { useState } from "react";
 import { base44 } from "@/api/base44Client";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2 } from "lucide-react";
-import { format, subDays } from "date-fns";
-import { toast } from "sonner";
-
-import TimeActivityChart from "../components/progress/TimeActivityChart";
-import SleepChart from "../components/progress/SleepChart";
-
-
-
-const priorityConfig = {
-  urgent: { label: "Urgent", bg: "bg-red-50 border-red-200 text-red-600" },
-  high:   { label: "High",   bg: "bg-orange-50 border-orange-200 text-orange-600" },
-  medium: { label: "Medium", bg: "bg-yellow-50 border-yellow-200 text-yellow-600" },
-  low:    { label: "Low",    bg: "bg-slate-50 border-slate-200 text-slate-500" },
-};
-
-const categoryColors = {
-  health: "bg-emerald-50 text-emerald-600",
-  work: "bg-blue-50 text-blue-600",
-  learning: "bg-violet-50 text-violet-600",
-  personal: "bg-slate-100 text-slate-600",
-  social: "bg-pink-50 text-pink-600",
-  mindfulness: "bg-amber-50 text-amber-600",
-  other: "bg-gray-100 text-gray-600",
-};
+import { useQuery } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
+import { useAuth } from '@/lib/AuthContext';
+import TimeActivityChart from '../components/progress/TimeActivityChart';
+import SleepChart from '../components/progress/SleepChart';
+import Review from '../components/progress/Review';
 
 export default function Progress() {
-  const [tab, setTab] = useState("activity");
-  const queryClient = useQueryClient();
-
-  const { data: user } = useQuery({
-    queryKey: ["me"],
-    queryFn: () => base44.auth.me(),
-  });
-
-  const { data: profiles = [] } = useQuery({
-    queryKey: ["profile", user?.email],
-    queryFn: () => user?.email ? base44.entities.UserProfile.filter({ created_by: user.email }) : [],
-  });
-  const profile = profiles[0];
-
-  const saveMutation = useMutation({
-    mutationFn: async (data) => {
-      if (profile?.id) {
-        await base44.entities.UserProfile.update(profile.id, data);
-      } else {
-        await base44.entities.UserProfile.create(data);
-      }
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["profile"] }),
-  });
-
+  const [tab, setTab] = useState("review");
+  const { user } = useAuth();
   const { data: tasks = [], isLoading: loadingTasks } = useQuery({
     queryKey: ["tasks", user?.email],
     queryFn: () => user?.email ? base44.entities.Task.filter({ created_by: user.email }) : [],
   });
 
   const { data: completions = [], isLoading: loadingCompletions } = useQuery({
-    queryKey: ["completions", user?.email],
-    queryFn: () => user?.email ? base44.entities.TaskCompletion.filter({ created_by: user.email }, "-completed_date", 500) : [],
+    queryKey: ["completions", user?.email, "full"],
+    queryFn: () => user?.email ? base44.entities.TaskCompletion.filter({ created_by: user.email }, "-completed_date") : [],
   });
 
   const { data: sleep = [], isLoading: loadingSleep } = useQuery({
@@ -73,36 +30,7 @@ export default function Progress() {
     queryFn: () => user?.email ? base44.entities.TodoItem.filter({ created_by: user.email }) : [],
   });
 
-  // Only show completions/todos from the last 7 days
-  const cutoffDate = format(subDays(new Date(), 7), "yyyy-MM-dd");
-  const cutoffISO = subDays(new Date(), 7).toISOString();
-
-  const recentCompletions = completions.filter(
-    c => (c.completed_date || "") >= cutoffDate
-  );
-
-  const completedTodos = allTodos.filter(t => {
-    if (!t.is_done) return false;
-    const ts = t.completed_at || t.created_at;
-    return !ts || ts >= cutoffISO;
-  });
-
-  const deleteCompletionMutation = useMutation({
-    mutationFn: (id) => base44.entities.TaskCompletion.delete(id),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["completions"] });
-      toast.success("Habit marked as incomplete");
-    },
-  });
-
-  const uncheckTodoMutation = useMutation({
-    mutationFn: (id) => base44.entities.TodoItem.update(id, { is_done: false }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["todos"] });
-      toast.success("To-do returned to list");
-    },
-  });
-
+  const completedTodos = allTodos.filter(t => t.is_done && t.completed_at);
   if (loadingTasks || loadingSleep || loadingCompletions || loadingTodos) {
     return (
       <div className="flex items-center justify-center py-20">
@@ -114,11 +42,12 @@ export default function Progress() {
   return (
     <div className="app-page progress-page">
       <h1 className="text-3xl font-bold text-slate-900 tracking-tight mb-2">Progress</h1>
-      <p className="text-slate-500 mb-8">Track your time and sleep patterns.</p>
+      <p className="text-slate-500 mb-8">Your week, in perspective.</p>
 
       {/* Tabs */}
       <div className="flex gap-2 mb-8 border-b border-slate-200">
         {[
+          { key: "review", label: "Review" },
           { key: "activity", label: "Activity" },
           { key: "sleep", label: "Sleep" },
         ].map(({ key, label }) => (
@@ -136,9 +65,10 @@ export default function Progress() {
         ))}
       </div>
 
+      {tab === "review" && <Review {...{user, sleep, completions, todos:allTodos}}/>}
       {tab === "activity" && (
         <div className="space-y-8">
-          <TimeActivityChart tasks={tasks} completions={recentCompletions} completedTodos={completedTodos} />
+          <TimeActivityChart tasks={tasks} completions={completions} completedTodos={completedTodos} />
 
         </div>
       )}

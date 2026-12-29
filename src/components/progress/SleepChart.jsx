@@ -363,11 +363,16 @@ export default function SleepChart({ sleepData }) {
       return;
     }
     const hours = calcHours(formData.sleep_time, formData.wake_time);
-    if (!hours || hours <= 0) {
-      toast.error("Wake time must be after sleep time");
+    if (!hours || hours <= 0 || hours > 20) {
+      toast.error("Check the times. Sleep must be between 0 and 20 hours.");
       return;
     }
-    const data = { date: formData.date, hours, sleep_time: formData.sleep_time, wake_time: formData.wake_time };
+    const data = {date:formData.date,wakeDate:formData.date,source:'confirmed',hours,sleep_time:formData.sleep_time,wake_time:formData.wake_time};
+    const duplicate = sleepData.find(s => s.date === data.date && s.id !== editingId);
+    if (duplicate) {
+      toast.error('There is already a sleep entry for that date. Edit it below.');
+      return;
+    }
     if (editingId) {
       updateMutation.mutate({ id: editingId, data });
     } else {

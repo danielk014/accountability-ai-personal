@@ -8,6 +8,7 @@ export const colors = {
 export function applies(task, day) {
   const date = typeof day === 'string' ? day : format(day, 'yyyy-MM-dd');
   const start = task.scheduled_date;
+  if (start && start > date) return false;
   const weekday = new Date(date + 'T12:00:00').getDay();
   switch (task.frequency) {
     case 'once': return start === date;

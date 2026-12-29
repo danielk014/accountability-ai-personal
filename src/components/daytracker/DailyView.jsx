@@ -8,6 +8,7 @@ import {
   loadRecurringTasks, saveRecurringTasks,
   loadBlocks, saveBlocks
 } from './storage';
+import { queryClientInstance } from '@/lib/query-client';
 import CombinedCalendarView from './CombinedCalendarView';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
@@ -24,7 +25,8 @@ async function syncSleepToProgress(dateStr) {
 }
 
 function _hourToTime(h) {
-  return `${String(Math.floor(h)).padStart(2, '0')}:${h % 1 >= 0.5 ? '30' : '00'}`;
+  const minutes = Math.round(h * 60) % 1440;
+  return String(Math.floor(minutes / 60)).padStart(2,'0') + ':' + String(minutes % 60).padStart(2,'0');
 }
 
 function _calcSleepHours(sleepTime, wakeTime) {
@@ -40,10 +42,11 @@ async function _upsertSleep(sync) {
   const hours = _calcSleepHours(sync.sleep_time, sync.wake_time);
   if (hours <= 0 || hours > 20) return;
 
-  const data = { date: sync.date, sleep_time: sync.sleep_time, wake_time: sync.wake_time, hours };
+  const data = { date: sync.date, wakeDate: sync.date, source:'planner', sleep_time: sync.sleep_time, wake_time: sync.wake_time, hours };
   const existing = await base44.entities.Sleep.filter({ date: sync.date });
   const match = existing.find(e => e.date === sync.date);
 
+  if (match && match.source !== 'planner') return;
   if (match) {
     if (match.sleep_time !== sync.sleep_time || match.wake_time !== sync.wake_time || match.hours !== hours) {
       await base44.entities.Sleep.update(match.id, data);
@@ -51,6 +54,7 @@ async function _upsertSleep(sync) {
   } else {
     await base44.entities.Sleep.create(data);
   }
+  queryClientInstance.invalidateQueries({queryKey:['sleep']});
 }
 
 async function _doSyncSleep(dateStr) {
@@ -80,47 +84,35 @@ async function _doSyncSleep(dateStr) {
       .filter(b => b.blockCategory === 'sleep' && b.startHour < 12)
       .sort((a, b) => a.startHour - b.startHour);
 
-    // Case 1: Previous evening + this morning → overnight sleep, logged on prevDate
+    // Case 1: Previous evening + this morning → overnight sleep, logged on the waking day
     if (prevEveningBlocks.length > 0 && thisMorningBlocks.length > 0) {
       await _upsertSleep({
-        date: prevDateStr,
+        date: dateStr,
         sleep_time: _hourToTime(prevEveningBlocks[0].startHour),
         wake_time: _hourToTime(thisMorningBlocks[thisMorningBlocks.length - 1].endHour),
       });
     }
     // Case 2: Morning blocks only (no prev evening) → user logged sleep as e.g. 0:00-7:00
-    // This is overnight sleep from the previous night, logged on prevDate
+    // Use the morning date consistently.
     else if (thisMorningBlocks.length > 0 && prevEveningBlocks.length === 0) {
       const startH = thisMorningBlocks[0].startHour;
       const endH = thisMorningBlocks[thisMorningBlocks.length - 1].endHour;
       await _upsertSleep({
-        date: prevDateStr,
+        date: dateStr,
         sleep_time: _hourToTime(startH),
         wake_time: _hourToTime(endH),
       });
     }
 
-    // Case 3: This evening + next morning → overnight sleep, logged on dateStr
+    // Case 3: This evening + next morning → overnight sleep, logged on the waking day
     if (thisEveningBlocks.length > 0 && nextMorningBlocks.length > 0) {
       await _upsertSleep({
-        date: dateStr,
+        date: nextDateStr,
         sleep_time: _hourToTime(thisEveningBlocks[0].startHour),
         wake_time: _hourToTime(nextMorningBlocks[nextMorningBlocks.length - 1].endHour),
       });
     }
-    // Case 4: Evening blocks only (no next morning yet) → partial, log with end at midnight
-    // so it at least shows up; will be updated when morning blocks are added
-    else if (thisEveningBlocks.length > 0 && nextMorningBlocks.length === 0) {
-      const startH = thisEveningBlocks[0].startHour;
-      const endH = thisEveningBlocks[thisEveningBlocks.length - 1].endHour;
-      if (endH > startH) {
-        await _upsertSleep({
-          date: dateStr,
-          sleep_time: _hourToTime(startH),
-          wake_time: _hourToTime(endH),
-        });
-      }
-    }
+    // An unfinished evening block is not a full night's sleep.
   } catch (err) {
     console.warn('[sleep-sync] Error syncing sleep to progress:', err);
   }

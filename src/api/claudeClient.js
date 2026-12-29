@@ -1,3 +1,4 @@
+import { keyDay as formatLocalDay } from '@/lib/life';
 import { base44 } from './base44Client';
 import { queryClientInstance } from '@/lib/query-client';
 import { addReminder, getReminders, deleteReminder } from '@/lib/reminderEngine';
@@ -322,15 +323,15 @@ async function executeTool(name, input) {
 
       case "log_sleep": {
         const hours = calcHours(input.sleep_time, input.wake_time);
-        if (!hours || hours <= 0) return { error: "Wake time must be after sleep time" };
+        if (!hours || hours <= 0 || hours > 20) return { error: 'Check the sleep and wake times.' };
         const all = await base44.entities.Sleep.filter({ created_by: user.email });
         const existing = all.find(s => s.date === input.date);
         if (existing) {
-          await base44.entities.Sleep.update(existing.id, { sleep_time: input.sleep_time, wake_time: input.wake_time, hours });
+          await base44.entities.Sleep.update(existing.id, { source:'confirmed', wakeDate:input.date, sleep_time: input.sleep_time, wake_time: input.wake_time, hours });
           queryClientInstance.invalidateQueries({ queryKey: ["sleep"] });
           return { success: true, action: "updated", date: input.date, sleep_time: input.sleep_time, wake_time: input.wake_time, hours };
         } else {
-          await base44.entities.Sleep.create({ date: input.date, sleep_time: input.sleep_time, wake_time: input.wake_time, hours });
+          await base44.entities.Sleep.create({ source:'confirmed', wakeDate:input.date, date: input.date, sleep_time: input.sleep_time, wake_time: input.wake_time, hours });
           queryClientInstance.invalidateQueries({ queryKey: ["sleep"] });
           return { success: true, action: "created", date: input.date, sleep_time: input.sleep_time, wake_time: input.wake_time, hours };
         }
@@ -1156,7 +1157,7 @@ async function _executeGymTool(name, input) {
       const ex = _findExercise(day, input.exercise_name);
       if (!ex) return { error: `No exercise matching "${input.exercise_name}"` };
       if (!ex.sets) ex.sets = [];
-      ex.sets.push({ id: _gymId(), weight: input.weight, reps: input.reps });
+      ex.sets.push({ id: _gymId(), date: formatLocalDay(new Date()), weight: input.weight, reps: input.reps });
       _saveGymData(data);
       return { success: true, message: `Added set: ${input.weight} × ${input.reps} to "${ex.name}"` };
     }

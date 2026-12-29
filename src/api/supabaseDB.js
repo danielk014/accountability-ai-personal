@@ -206,29 +206,23 @@ const authStore = {
 export async function runCleanup() {
   if (!_currentUserId) return
 
-  const cutoff7 = new Date()
-  cutoff7.setDate(cutoff7.getDate() - 7)
-  const cutoffDate7 = cutoff7.toISOString().split('T')[0]
-
-  const cutoff30 = new Date()
-  cutoff30.setDate(cutoff30.getDate() - 30)
-  const cutoffISO30  = cutoff30.toISOString()
-
+  // Keep the 8-week review plus its comparison period, matching sleep history.
+  const owner = _currentUserId
   const cutoff90 = new Date()
   cutoff90.setDate(cutoff90.getDate() - 90)
   const cutoffDate90 = cutoff90.toISOString().split('T')[0]
 
-  // TaskCompletion: drop records older than 7 days
+  // TaskCompletion: drop records older than 90 days
   try {
     await supabase
       .from('user_entities')
       .delete()
       .eq('user_id', _currentUserId)
       .eq('entity_type', 'TaskCompletion')
-      .filter('data->>completed_date', 'lt', cutoffDate7)
+      .filter('data->>completed_date', 'lt', cutoffDate90)
   } catch (e) { console.warn('[cleanup] TaskCompletion:', e) }
 
-  // TodoItem: drop completed items older than 30 days (filter in JS)
+  // TodoItem: drop completed items older than 90 days (filter in JS)
   try {
     const { data } = await supabase
       .from('user_entities')
@@ -241,12 +235,12 @@ export async function runCleanup() {
         .filter(r => {
           if (!r.data.is_done) return false
           const ts = r.data.completed_at || r.data.created_at
-          return ts && ts < cutoffISO30
+          return ts && ts < cutoff90.toISOString()
         })
         .map(r => r.id)
 
       if (toDelete.length > 0) {
-        await supabase.from('user_entities').delete().in('id', toDelete)
+        await supabase.from('user_entities').delete().eq('user_id', owner).eq('entity_type','TodoItem').in('id', toDelete)
       }
     }
   } catch (e) { console.warn('[cleanup] TodoItem:', e) }
@@ -271,6 +265,7 @@ export const supabaseDB = {
     UserProfile:         createEntityStore('UserProfile'),
     TodoItem:            createEntityStore('TodoItem'),
     Sleep:               createEntityStore('Sleep'),
+    CheckIn:             createEntityStore('CheckIn'),
     Project:             createEntityStore('Project'),
     ProjectTask:         createEntityStore('ProjectTask'),
     HomeworkChapter:     createEntityStore('HomeworkChapter'),
