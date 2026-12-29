@@ -8,6 +8,7 @@
  *   user_entities  – all entity stores (Task, Sleep, UserProfile, etc.)
  *   user_kv        – used by supabaseStorage for chat/gym/reminders/financials
  */
+import { collectRecords } from '../lib/recovery.js'
 import { supabase } from './supabaseClient'
 
 // ─── Module-level user cache (set by AuthContext via _setUser / _clearUser) ──
@@ -47,15 +48,19 @@ function createEntityStore(entityType) {
         if (!_currentUserId) return []
       }
 
-      const { data, error } = await supabase
-        .from('user_entities')
-        .select('id, data, created_at')
-        .eq('user_id', _currentUserId)
-        .eq('entity_type', entityType)
+      const owner = _currentUserId
+      const data = await collectRecords(after => {
+        const query = supabase.from('user_entities')
+          .select('id, data, created_at')
+          .eq('user_id', owner)
+          .eq('entity_type', entityType)
+          .order('id')
+          .limit(500)
+        return after === undefined ? query : query.gt('id', after)
+      })
+      if (owner !== _currentUserId) return []
 
-      if (error) { console.error('[supabaseDB] filter error:', entityType, error); return [] }
-
-      let records = (data || []).map(r => ({ ...r.data, id: r.id, created_at: r.created_at }))
+      let records = data.map(r => ({ ...r.data, id: r.id, created_at: r.created_at }))
 
       // Apply criteria filter in JS (mirrors original behaviour)
       if (Object.keys(criteria).length > 0) {

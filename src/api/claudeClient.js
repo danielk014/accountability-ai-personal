@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import { keyDay as formatLocalDay } from '@/lib/life';
 import { base44 } from './base44Client';
 import { queryClientInstance } from '@/lib/query-client';
@@ -852,7 +853,7 @@ export function clearHistory() {
 // ─── One-off prompt (no tools, no history) ───────────────────────────────────
 
 export async function sendOneOffPrompt(prompt) {
-  const response = await fetch('/api/claude', {
+  const response = await aiFetch('/api/claude', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -893,7 +894,7 @@ async function _agenticLoop(history, systemPrompt) {
   );
 
   for (let turn = 0; turn < 8; turn++) {
-    const response = await fetch('/api/claude', {
+    const response = await aiFetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1217,7 +1218,7 @@ ${gymContext}`;
     });
 
   for (let turn = 0; turn < 8; turn++) {
-    const response = await fetch('/api/claude', {
+    const response = await aiFetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1310,7 +1311,7 @@ ch_trigger_reason: if trigger is true, brief explanation why. Empty string if no
       ];
     }
 
-    const response = await fetch('/api/claude', {
+    const response = await aiFetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: 'claude-sonnet-5', max_tokens: 1024, messages: reqMessages }),

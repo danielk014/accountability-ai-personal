@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import { useState, useRef, useEffect } from 'react';
 import { sanitizeImageSrc } from '@/lib/sanitize';
 import { History, Paperclip, X, FileText, Zap, Sun, Moon, BarChart3, Calendar, Target } from 'lucide-react';
@@ -239,7 +240,7 @@ function CoachView() {
         text: m.text,
       }));
 
-      const res = await fetch('/api/coach', {
+      const res = await aiFetch('/api/coach', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

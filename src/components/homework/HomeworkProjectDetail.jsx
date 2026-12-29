@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import React, { useState, useEffect, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -337,7 +338,7 @@ const getDecksStorageKey  = (chapterId) => `${getUserPrefix()}accountable_decks_
 const getFilesStorageKey  = (chapterId) => `${getUserPrefix()}accountable_summary_files_${chapterId}`;
 
 async function callSummaryAI(messages, systemPrompt) {
-  const response = await fetch("/api/claude", {
+  const response = await aiFetch("/api/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -353,7 +354,7 @@ async function callSummaryAI(messages, systemPrompt) {
 }
 
 async function callObjectivesAI(messages, systemPrompt) {
-  const response = await fetch("/api/claude", {
+  const response = await aiFetch("/api/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -369,7 +370,7 @@ async function callObjectivesAI(messages, systemPrompt) {
 }
 
 async function callFlashcardsAI(messages, systemPrompt) {
-  const response = await fetch("/api/claude", {
+  const response = await aiFetch("/api/claude", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

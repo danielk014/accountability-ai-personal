@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import { useState, useRef, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
@@ -42,7 +43,7 @@ export default function Reflection({id,date,entry,history}) {
     const timeout = setTimeout(()=>controller.abort(),45000);
     try {
       const ratings = share ? history.slice(0,7).map(({date,mood,stress})=>({date,mood,stress})) : [];
-      const response = await fetch('/api/claude',{method:'POST',signal:controller.signal,
+      const response = await aiFetch('/api/claude',{method:'POST',signal:controller.signal,
         headers:{'Content-Type':'application/json'},
         body: JSON.stringify({model:'claude-sonnet-5',max_tokens:800,messages,
           system:guide+'\nUser context (ratings out of five): '+JSON.stringify({memory,ratings})})});

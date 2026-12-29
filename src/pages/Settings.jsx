@@ -1,3 +1,4 @@
+import DataProtection from '@/components/DataProtection';
 import React, { useState, useRef } from "react";
 import { base44 } from "@/api/base44Client";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -642,6 +643,8 @@ export default function Settings() {
               </div>
             </div>
           )}
+
+          <DataProtection key={authUser?.id} userId={authUser?.id} />
 
           {/* Preferences */}
           <div className="bg-white rounded-2xl p-6 border border-slate-200">

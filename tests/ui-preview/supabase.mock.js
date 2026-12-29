@@ -56,6 +56,12 @@ class Query {
 }
 export const supabaseMisconfigured = false;
 export const supabase = {
+  async rpc(name) {
+    if (name === 'tracker_status') return { data: { latest: timestamp, scheduled: true, bytes: 16455347 } };
+    if (name === 'tracker_bin') return { data: [{ id: 'preview', label: 'Task', kind: 'deleted', title: 'Weekend reading', saved: timestamp }] };
+    if (name === 'tracker_export') return { data: { version: 1, taken: timestamp, user_id: user.id, user_entities: tables.user_entities, user_kv: tables.user_kv } };
+    return { error: new Error('Unsupported preview action') };
+  },
   auth: {
     getSession: async () => ({ data: { session: { user } } }),
     getUser: async () => ({ data: { user } }),

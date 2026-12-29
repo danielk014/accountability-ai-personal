@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import { useState, useEffect, useRef } from 'react';
 import { supabaseStorage } from '@/api/supabaseStorage';
 import { getUserPrefix } from '@/lib/userStore';
@@ -428,7 +429,7 @@ ${buildPersonContext()}`;
         content: m.text,
       }));
 
-      const response = await fetch('/api/claude', {
+      const response = await aiFetch('/api/claude', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

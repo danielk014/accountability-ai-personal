@@ -1,3 +1,4 @@
+import { StorageNotice } from '@/components/DataProtection'
 import { Toaster } from "@/components/ui/toaster"
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Component, Suspense, useEffect } from 'react'
@@ -60,6 +61,7 @@ const AuthenticatedApp = () => {
 
   return (
     <Layout currentPageName={currentPageName}>
+      <StorageNotice userId={user?.id} />
       <PageErrorBoundary key={pathname}>
         <Suspense fallback={<PageLoading />}>
           <Routes>

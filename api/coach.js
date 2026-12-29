@@ -1,3 +1,4 @@
+import { requireSession } from '../server/requireSession.js'
 const SYSTEM_PROMPT = `You are JARVIS — my personal AI command center for life optimization. You live inside my hour-by-hour tracker and have access to EVERYTHING: my schedule, goals, habits, nutrition, gym, finances, and life lessons.
 
 You are NOT a generic chatbot. You are an intelligent system that LEARNS from my data, DETECTS patterns, and PROACTIVELY structures my life.
@@ -626,6 +627,7 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+  if (!await requireSession(req, res)) return
 
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};

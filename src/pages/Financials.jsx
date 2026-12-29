@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import React, { useState, useEffect, useRef } from "react";
 import { isStorageReady } from "@/api/supabaseStorage";
 import { createPortal } from "react-dom";
@@ -652,7 +653,7 @@ async function financialAgenticLoop(history, fin, update, selectedMonth) {
 
   let workingFin = fin;
   for (let turn = 0; turn < 8; turn++) {
-    const response = await fetch('/api/claude', {
+    const response = await aiFetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

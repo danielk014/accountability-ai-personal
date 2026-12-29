@@ -1,3 +1,4 @@
+import { aiFetch } from '@/api/aiFetch'
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { getUserPrefix } from "@/lib/userStore";
 import { supabaseStorage } from "@/api/supabaseStorage";
@@ -183,7 +184,7 @@ async function executeProjectTool(name, input, projectId, queryClient) {
 async function projectAgenticLoop(history, systemPrompt, projectId, queryClient) {
   let messages = history.map(m => ({ role: m.role, content: m.content }));
   for (let turn = 0; turn < 8; turn++) {
-    const response = await fetch('/api/claude', {
+    const response = await aiFetch('/api/claude', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
