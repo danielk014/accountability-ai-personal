@@ -18,6 +18,7 @@ const kv = Object.entries({
   'dt:daily_tasks': [{ id: 'walk', text: 'Take a walk outside', frequency: 'daily', status: 'pending', category: 'health', completedDates: [] }],
 }).map(([key, value]) => ({ user_id: user.id, key, value, updated_at: timestamp }));
 const entities = [
+  { id: 'planner-profile', entity_type: 'UserProfile', data: { context_people: [JSON.stringify({name: 'Mia', birthday: '1995' + date.slice(4)})] } },
   { id: 'task-1', entity_type: 'Task', data: { name: 'Read for 20 minutes', frequency: 'daily', is_active: true, category: 'learning', scheduled_time: '18:00' } },
   { id: 'task-2', entity_type: 'Task', data: { name: 'Morning movement', frequency: 'daily', is_active: true, category: 'health', scheduled_time: '08:00' } },
   { id: 'todo-1', entity_type: 'TodoItem', data: { name: 'Plan next week', is_done: false, priority: 'medium', due_date: date } },

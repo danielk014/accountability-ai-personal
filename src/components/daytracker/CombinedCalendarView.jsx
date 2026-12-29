@@ -13,11 +13,14 @@ import CalendarPicker from "@/components/schedule/CalendarPicker.jsx";
 import CalendarView from "./CalendarView";
 import { loadBlocks } from "./storage";
 
-export default function CombinedCalendarView({ onDaySelect, forceView }) {
+import { applies, blocksForDay } from './schedule';
+
+export default function CombinedCalendarView({ onDaySelect, forceView, scheduleTasks, initialDate, onNavigate }) {
   const [internalView, setInternalView] = useState("day");
   const view = forceView || internalView;
   const setView = forceView ? () => {} : setInternalView;
-  const [currentDate, setCurrentDate] = useState(new Date());
+  const [currentDate, setCurrentDate] = useState(() => initialDate ? new Date(initialDate + 'T12:00:00') : new Date());
+  useEffect(() => { onNavigate?.(format(currentDate, 'yyyy-MM-dd')); }, [currentDate, onNavigate]);
   const [mobileDrag, setMobileDrag] = useState(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -122,68 +125,30 @@ export default function CombinedCalendarView({ onDaySelect, forceView }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["tasks"] }); setShowForm(false); toast.success("Task added!"); },
   });
 
-  const activeTasks = tasks.filter(t => t.is_active !== false);
-
-  // Convert daily schedule blocks into pseudo-tasks for the week view
-  const dailyBlockTasks = React.useMemo(() => {
-    if (view !== "week") return [];
-    const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
-    const blockTasks = [];
-    const categoryMap = { work: "work", sleep: "other", personal: "personal", other: "other" };
+  const activeTasks = scheduleTasks || tasks.filter(t => t.is_active !== false);
+  const weeklyTasks = React.useMemo(() => {
+    if (view !== 'week') return [];
+    const start = startOfWeek(currentDate, { weekStartsOn: 1 });
+    const byId = new Map(activeTasks.map(task => [task.id, { ...task, dates: [] }]));
+    const saved = [];
     for (let i = 0; i < 7; i++) {
-      const day = addDays(weekStart, i);
-      const dateStr = format(day, "yyyy-MM-dd");
-      const blocks = loadBlocks(dateStr);
-      for (const block of blocks) {
-        const hour = Math.floor(block.startHour);
-        const min = Math.round((block.startHour % 1) * 60);
-        const durationMin = Math.round((block.endHour - block.startHour) * 60);
-        blockTasks.push({
-          id: `block-${dateStr}-${block.id}`,
-          name: block.text,
-          scheduled_time: `${String(hour).padStart(2, "0")}:${String(min).padStart(2, "0")}`,
-          scheduled_date: dateStr,
-          duration_minutes: durationMin,
-          category: categoryMap[block.blockCategory] || "other",
-          frequency: "once",
-          is_active: true,
-          _isDailyBlock: true,
+      const date = format(addDays(start, i), 'yyyy-MM-dd');
+      for (const block of blocksForDay(activeTasks, date, loadBlocks(date))) {
+        if (block._autoTask) {
+          byId.get(block.sourceId).dates.push(date);
+          continue;
+        }
+        const minutes = Math.round(block.startHour * 60);
+        saved.push({
+          id: 'block-' + date + '-' + block.id, name: block.text, category: block.blockCategory,
+          scheduled_time: String(Math.floor(minutes / 60)).padStart(2,'0') + ':' + String(minutes % 60).padStart(2,'0'),
+          duration_minutes: Math.round((block.endHour - block.startHour) * 60),
+          frequency: 'once', scheduled_date: date, _isDailyBlock: true, color: block.color,
         });
       }
     }
-    return blockTasks;
-  }, [view, currentDate, blockRefreshKey]);
-
-  const taskAppliesOnDate = (t, date) => {
-    const dateStr = format(date, "yyyy-MM-dd");
-    const dow = format(date, "EEEE").toLowerCase();
-    const isWeekday = !["saturday", "sunday"].includes(dow);
-    if (t.frequency === "once") return t.scheduled_date === dateStr;
-    if (t.frequency === "daily") return true;
-    if (t.frequency === "weekdays") return isWeekday;
-    if (t.frequency === "weekends") return !isWeekday;
-    if (t.frequency === "weekly") {
-      if (!t.scheduled_date) return false;
-      const start = new Date(t.scheduled_date);
-      const current = new Date(dateStr);
-      const diffDays = Math.round((current - start) / 86400000);
-      return diffDays >= 0 && diffDays % 7 === 0;
-    }
-    if (t.frequency === "biweekly") {
-      if (!t.scheduled_date) return false;
-      const start = new Date(t.scheduled_date);
-      const current = new Date(dateStr);
-      const diffDays = Math.round((current - start) / 86400000);
-      return diffDays >= 0 && diffDays % 14 === 0;
-    }
-    if (t.frequency === "monthly") {
-      if (!t.scheduled_date) return false;
-      const startDay = new Date(t.scheduled_date).getDate();
-      return new Date(dateStr).getDate() === startDay && new Date(dateStr) >= new Date(t.scheduled_date);
-    }
-    if (t.frequency === dow) return true;
-    return false;
-  };
+    return [...byId.values(), ...saved];
+  }, [activeTasks, view, currentDate, blockRefreshKey]);
 
   const currentDateStr = format(currentDate, "yyyy-MM-dd");
   const completedOnCurrentDate = new Set(
@@ -192,7 +157,7 @@ export default function CombinedCalendarView({ onDaySelect, forceView }) {
 
   const sidebarTasks = (() => {
     if (view === "day") {
-      return activeTasks.filter(t => !t.scheduled_time?.trim() && taskAppliesOnDate(t, currentDate) && !completedOnCurrentDate.has(t.id));
+      return activeTasks.filter(t => !t.scheduled_time?.trim() && applies(t, currentDate) && !completedOnCurrentDate.has(t.id));
     } else if (view === "week") {
       return activeTasks.filter(t => !t.scheduled_time?.trim());
     }
@@ -292,7 +257,7 @@ export default function CombinedCalendarView({ onDaySelect, forceView }) {
             </div>
           </div>
         )}
-        <CalendarView onDaySelect={(dateStr) => {
+        <CalendarView tasks={activeTasks} initialDate={currentDate} onNavigate={setCurrentDate} onDaySelect={(dateStr) => {
           if (onDaySelect) onDaySelect(dateStr);
         }} />
       </div>
@@ -372,7 +337,7 @@ export default function CombinedCalendarView({ onDaySelect, forceView }) {
           {view === "day" ? (
             <DayView
               date={currentDate}
-              tasks={activeTasks.filter(t => taskAppliesOnDate(t, currentDate))}
+              tasks={activeTasks.filter(t => applies(t, currentDate))}
               completions={completions}
               onToggle={(task, date) => toggleCompletionMutation.mutate({ task, date })}
               onRemoveTask={(task) => unscheduleTaskMutation.mutate(task)}
@@ -382,7 +347,7 @@ export default function CombinedCalendarView({ onDaySelect, forceView }) {
           ) : (
             <WeekView
               date={currentDate}
-              tasks={[...activeTasks, ...dailyBlockTasks]}
+              tasks={weeklyTasks}
               completions={completions}
               onToggle={(task, date) => { if (!task._isDailyBlock) toggleCompletionMutation.mutate({ task, date }); }}
               onDropTask={async (taskId, time, dayStr, durationMin) => {
@@ -399,7 +364,7 @@ export default function CombinedCalendarView({ onDaySelect, forceView }) {
             />
           )}
         </div>
-        <div className="hidden md:block">
+        <div className={sidebarTasks.length ? "hidden md:block" : "hidden"}>
           <TaskSidebar tasks={sidebarTasks} onMobileDragStart={handleMobileDragStart} onDeleteTask={deleteTaskWithConfirm} />
         </div>
       </div>

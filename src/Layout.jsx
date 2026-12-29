@@ -57,6 +57,7 @@ export default function Layout({ children, currentPageName }) {
   const navLink = (item, mobile = false) => (
     <Link key={item.page} to={'/' + item.page} onClick={() => setMoreOpen(false)}
       onPointerEnter={() => preloadPage(item.page)} onFocus={() => preloadPage(item.page)} onPointerDown={() => preloadPage(item.page)}
+      data-page={item.page}
       aria-current={currentPageName === item.page ? 'page' : undefined}
       className={cn(mobile ? 'mobile-nav-link' : 'sidebar-link', currentPageName === item.page && 'is-active')}>
       <span className="relative"><item.icon size={mobile ? 22 : 20} strokeWidth={1.8} />

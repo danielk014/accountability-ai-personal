@@ -212,7 +212,97 @@ body { margin: 0; background: #f5f5f7; line-height: 1.5; }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 button, a { touch-action: manipulation; }
 :focus-visible { outline: 3px solid #006adc; outline-offset: 3px; }
-.app-shell { min-height: 100dvh; color: #1d1d1f; }
+.app-shell { min-height: 100dvh; color: #1d1d1f; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+.app-shell .app-sidebar { background: linear-gradient(160deg,#f5f8fe,#fafafa 65%); }
+.app-shell .brand-mark { background: linear-gradient(150deg,#389cff,#005fd6); box-shadow: inset 0 1px 1px #ffffff70, 0 3px 8px #007aff26; }
+.app-shell .app-topbar, .app-shell .mobile-navigation { background: rgb(250 251 254 / .86); backdrop-filter: saturate(170%) blur(22px); }
+.app-shell .surface-card { border-color: #172f530f; box-shadow: 0 3px 14px #14305306, 0 1px 2px #14305306; }
+.app-shell .sidebar-link > span:first-child { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 8px; color: white; background: var(--section,#0075e8); box-shadow: inset 0 1px 1px #ffffff40; }
+.app-shell .sidebar-link { padding-left: 9px; }
+.app-shell [data-page="DayTracker"] { --section:#d64452; }
+.app-shell [data-page="Financials"] { --section:#15805a; }
+.app-shell [data-page="Gym"] { --section:#c45913; }
+.app-shell [data-page="Projects"] { --section:#6756ce; }
+.app-shell [data-page="Progress"] { --section:#087e97; }
+.app-shell [data-page="Chat"] { --section:#a443bf; }
+.app-shell [data-page="Settings"] { --section:#697488; }
+.app-shell .mobile-nav-link.is-active, .app-shell .sidebar-link.is-active { color: color-mix(in srgb,var(--section,#0075e8) 85%,black); background: color-mix(in srgb,var(--section,#0075e8) 10%,white); }
+.app-main .day-tracker-root .tabs { background: #e8ebf1d9; backdrop-filter: blur(18px); overflow-x: auto; scrollbar-width: none; }
+.app-main .day-tracker-root .tab.active { box-shadow: 0 2px 6px #16234212; }
+.app-main .day-tracker-root .daily-schedule-panel,
+.app-main .day-tracker-root .dashboard-tasks-section { background: white; border-radius: 20px; border: 1px solid #e6e9ef; box-shadow: 0 4px 16px #18366406; padding: 16px; }
+.agenda-heading { display:flex; align-items:center; gap:12px; margin-bottom:12px; }
+.agenda-heading h2 { font-size:19px; font-weight:700; letter-spacing:-.03em; }
+.agenda-heading span { margin-left:auto; font-size:12px; color:#626e80; }
+.agenda-heading a { display:none; color:#006adc; font-size:14px; }
+.agenda-highlights { display:grid; gap:4px; margin-bottom:14px; }
+.agenda-highlights button { display:flex; align-items:center; gap:10px; text-align:left; font-size:13px; min-height:44px; padding:8px 10px; border-radius:10px; background:color-mix(in srgb,var(--event) 7%,white); }
+.agenda-highlights time { white-space:nowrap; font-variant-numeric:tabular-nums; color:color-mix(in srgb,var(--event) 74%,black); }
+.agenda-highlights strong { overflow-wrap:anywhere; font-weight:600; }
+.agenda-highlights span { margin-left:auto; font-size:11px; color:#684619; }
+.app-main .day-tracker-root .schedule-grid { height:clamp(380px,61dvh,780px); overflow:auto; scrollbar-width:thin; --gutter:72px; }
+.app-main .day-tracker-root .hour-row { align-items:flex-start; border-bottom:none; border-top:1px solid #e8ebf0; border-radius:0; padding:0 3px; }
+.app-main .day-tracker-root .hour-label { font-size:11px; font-weight:500; color:#636d7e; white-space:nowrap; width:62px; }
+.app-main .day-tracker-root .hour-empty { opacity:0; }
+.app-main .day-tracker-root .hour-row:hover .hour-empty { opacity:1; color:#697487; }
+.app-main .day-tracker-root .time-block {
+  left:calc(var(--gutter) + (100% - var(--gutter)) / var(--lanes) * var(--lane));
+  width:calc((100% - var(--gutter)) / var(--lanes) - 3px);
+  right:auto; opacity:1;
+}
+.app-main .day-tracker-root .time-block, .app-main .week-event {
+  border-radius:8px; border-left:3px solid var(--event);
+  color:color-mix(in srgb,var(--event) 65%,black);
+  background:color-mix(in srgb,var(--event) 15%,transparent);
+}
+.app-main .day-tracker-root .time-block-text, .app-main .day-tracker-root .time-block-range { color:inherit; min-width:0; }
+.app-main .day-tracker-root .time-block-range { font-variant-numeric:tabular-nums; font-size:11px; }
+.app-main .day-tracker-root .time-block-resize { height:6px; }
+.app-main .day-tracker-root .resize-dots { visibility:hidden; }
+.category-dot { flex:none; width:8px; height:8px; border-radius:50%; }
+.week-scroll { overflow:auto; max-height:68dvh; border-radius:16px; scrollbar-width:thin; }
+.planner-week { min-width:770px; }
+.app-main .day-tracker-root .dashboard-task-name { white-space:normal; overflow-wrap:anywhere; }
+.app-main .day-tracker-root .dashboard-task-item { min-height:44px; }
+.app-main .day-tracker-root .dashboard-task-check { border-radius:50%; }
+.app-main .day-tracker-root .dashboard-task-category { color:#53657c; }
+.app-main .day-tracker-root .time-block-body { padding-inline:6px; }
+.app-main .day-tracker-root .modal .inline-cat-btn { min-height:38px; font-size:12px; }
+.app-main .day-tracker-root .modal { max-height:85dvh; overflow-y:auto; padding-bottom:max(16px,env(safe-area-inset-bottom)); }
+.app-main .day-tracker-root .modal-overlay { z-index:80; }
+.planner-week .week-event .truncate { line-height:1.1; font-size:11px; }
+.app-main .week-event > .cursor-grab { padding-inline:3px; }
+@media(max-width:800px) {
+  .app-shell:has(.day-tracker-root) .floating-coach-button { top:calc(env(safe-area-inset-top) + 8px); bottom:auto; right:72px; width:44px; height:44px; box-shadow:none; }
+  .app-shell:has(.day-tracker-root) .floating-coach-window { bottom:calc(var(--mobile-nav-height) + env(safe-area-inset-bottom) + 8px); }
+  .app-main .day-tracker-root .page-heading > p:not(.eyebrow) { display:none; }
+  .app-main .day-tracker-root .page-heading { margin-bottom:16px; }
+  .app-main .day-tracker-root .date-nav .date-nav-label { font-size:14px; text-align:center; }
+  .planner-week { min-width:1120px; }
+}
+.planner-week .w-12 { position:sticky; left:0; background:white; z-index:25; }
+.week-event > .cursor-ns-resize { height:5px; }
+.week-event[data-static=true] button, .week-event[data-static=true] .cursor-ns-resize { display:none; }
+.week-event[data-static=true] .cursor-grab { cursor:default; }
+.planner-week .week-event button:last-child { position:absolute; right:0; }
+.app-main .day-tracker-root .cal-grid { grid-template-columns:repeat(7,minmax(0,1fr)); }
+.app-main .day-tracker-root .cal-cell { min-width:0; aspect-ratio:auto; min-height:104px; justify-content:flex-start; padding:6px; border-radius:12px; }
+.calendar-events { display:grid; width:100%; min-width:0; gap:3px; font-size:11px; }
+.calendar-events span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background:color-mix(in srgb,var(--event) 12%,white); color:color-mix(in srgb,var(--event) 70%,black); border-radius:5px; padding:2px 4px; }
+@media(max-width:800px) {
+  .app-main .day-tracker-root .daily-split { flex-direction:column; }
+  .app-main .day-tracker-root .daily-tasks-panel { order:1; width:100%; max-height:none; position:static; scroll-margin-top:145px; }
+  .agenda-heading a { display:block; padding:10px 0; }
+  .app-main .day-tracker-root .daily-schedule-panel { width:100%; padding:10px; }
+  .app-main .day-tracker-root .schedule-grid { --gutter:59px; height:54dvh; }
+  .app-main .day-tracker-root .schedule-view-toggle { width:100% !important; }
+  .app-main .day-tracker-root .schedule-view-toggle button { flex:1; padding-inline:8px !important; }
+  .app-main .day-tracker-root .cal-cell { min-height:72px; padding:3px 0; }
+  .calendar-events { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; }
+  .calendar-events span { width:7px; height:7px; background:var(--event); border-radius:50%; font-size:0; padding:0; }
+  .app-main .day-tracker-root .cal-cell-info { display:none; }
+  .app-main .day-tracker-root :is(input,textarea,select) { font-size:16px; }
+}
 .app-sidebar { position: fixed; inset: 0 auto 0 0; width: 232px; padding: 32px 16px 18px; display: flex; flex-direction: column; overflow-y: auto; background: #fbfbfd; border-right: 1px solid #e6e6eb; z-index: 35; }
 .app-brand { display: flex; align-items: center; gap: 10px; padding: 0 10px; font-size: 20px; font-weight: 750; letter-spacing: -.7px; }
 .brand-mark { width: 34px; height: 34px; border-radius: 11px; background: #1d1d1f; color: white; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }

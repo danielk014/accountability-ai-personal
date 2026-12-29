@@ -472,7 +472,7 @@ async function executeTool(name, input) {
             const taskName = `${input.name}'s Birthday 🎂`;
             const existingTasks = await base44.entities.Task.filter({ name: taskName });
             if (existingTasks.length === 0) {
-              await base44.entities.Task.create({ name: taskName, frequency: "once", scheduled_date: scheduledDate, scheduled_time: "09:00", category: "social", is_active: true });
+              await base44.entities.Task.create({ name: taskName, frequency: "once", scheduled_date: scheduledDate, scheduled_time: "18:00", category: "social", is_active: true });
               queryClientInstance.invalidateQueries({ queryKey: ["tasks"] });
             }
           }
@@ -505,7 +505,7 @@ async function executeTool(name, input) {
             if (existingTasks.length > 0) {
               await base44.entities.Task.update(existingTasks[0].id, { scheduled_date: scheduledDate, is_active: true });
             } else {
-              await base44.entities.Task.create({ name: taskName, frequency: "once", scheduled_date: scheduledDate, scheduled_time: "09:00", category: "social", is_active: true });
+              await base44.entities.Task.create({ name: taskName, frequency: "once", scheduled_date: scheduledDate, scheduled_time: "18:00", category: "social", is_active: true });
             }
             queryClientInstance.invalidateQueries({ queryKey: ["tasks"] });
           }

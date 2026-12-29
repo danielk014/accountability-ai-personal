@@ -3,8 +3,10 @@ import { format, startOfWeek, addDays, isSameDay } from "date-fns";
 import { CheckCircle2, Circle, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
-const HOURS = Array.from({ length: 23 }, (_, i) => i + 1); // 1am–11pm
-const SLOT_HEIGHT = 44;
+import { applies, layout, colors } from '../daytracker/schedule';
+
+const HOURS = Array.from({ length: 24 }, (_, i) => i);
+const SLOT_HEIGHT = 64;
 
 function getNowInTimezone(timezone) {
   try {
@@ -38,33 +40,22 @@ const CATEGORY_BLOCK = {
   other: "bg-gray-100 border-l-gray-400 text-gray-800",
 };
 
-function taskAppliesOnDate(task, date) {
-  const dow = format(date, "EEEE").toLowerCase();
-  const isWeekday = !["saturday", "sunday"].includes(dow);
-  const dateStr = format(date, "yyyy-MM-dd");
-  if (task.frequency === "once") return task.scheduled_date === dateStr;
-  if (task.frequency === "daily") return true;
-  if (task.frequency === "weekdays") return isWeekday;
-  if (task.frequency === "weekends") return !isWeekday;
-  if (task.frequency === dow) return true;
-  return false;
-}
-
 function formatHour(h) {
+  if (h === 0) return '12 AM';
   if (h === 12) return "12 PM";
   return h < 12 ? `${h} AM` : `${h - 12} PM`;
 }
 
 function topToTime(top) {
   const totalMinutes = Math.round((top / SLOT_HEIGHT) * 60 / 15) * 15;
-  const hour = Math.floor(totalMinutes / 60) + 1;
+  const hour = Math.floor(totalMinutes / 60);
   const min = totalMinutes % 60;
   return `${String(Math.min(hour, 23)).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
 }
 
 function timeToTop(timeStr) {
   const [h, m] = timeStr.split(":").map(Number);
-  return ((h - 1) + m / 60) * SLOT_HEIGHT;
+  return (h + m / 60) * SLOT_HEIGHT;
 }
 
 function topToMinutes(top) {
@@ -86,25 +77,10 @@ function computeLayout(timedTasks, localData) {
     const ld = localData[task.id];
     const timeStr = ld?.time || task.scheduled_time;
     const top = Math.max(0, timeToTop(timeStr));
-    const height = minutesToTop(ld?.durationMin ?? task.duration_minutes ?? 60);
+    const height = minutesToTop(ld?.durationMin ?? task.duration_minutes ?? 30);
     return { task, top, height, bottom: top + Math.max(MIN_HEIGHT, height) };
   });
-  items.sort((a, b) => a.top - b.top);
-  // Greedy column assignment
-  const colEnds = [];
-  const assigned = items.map(item => {
-    let col = colEnds.findIndex(end => end <= item.top + 1);
-    if (col === -1) col = colEnds.length;
-    colEnds[col] = item.bottom;
-    return { ...item, col };
-  });
-  // Each task's totalCols = max col among all tasks that overlap with it + 1
-  return assigned.map(item => {
-    const totalCols = assigned
-      .filter(o => item.top < o.bottom && item.bottom > o.top)
-      .reduce((max, o) => Math.max(max, o.col), 0) + 1;
-    return { ...item, totalCols };
-  });
+  return layout(items);
 }
 
 // Static block — renders with drag/resize handles (logic handled at WeekView level)
@@ -113,9 +89,9 @@ function TimedTaskBlock({ task, color, completing, onToggle, onRemove, onPointer
   const rightPct = ((totalCols - col - 1) / totalCols) * 100;
   return (
     <motion.div
-      title={task.name}
-      style={{ top: top + 1, height: Math.max(MIN_HEIGHT, height - 3), zIndex: 5 + col, position: "absolute", left: `calc(${leftPct}% + 2px)`, right: `calc(${rightPct}% + 2px)`, touchAction: 'none' }}
-      className={`rounded border-l-2 shadow-sm select-none overflow-visible ${color}`}
+      title={task.name} data-static={!!task._isDailyBlock}
+      style={{ '--event': task.color || colors[task.category] || colors.other, top: top + 1, height: Math.max(MIN_HEIGHT, height - 3), zIndex: 5 + col, position: "absolute", left: `calc(${leftPct}% + 2px)`, right: `calc(${rightPct}% + 2px)`, touchAction: 'none' }}
+      className={`week-event rounded border-l-2 select-none overflow-hidden ${color}`}
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.25 } }}
@@ -172,12 +148,17 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
   const scrollContainerRef = useRef(null);
   const [dragOver, setDragOver] = useState(null);
   const [localData, setLocalData] = useState({});
+  useEffect(() => { setLocalData({}); }, [tasks, date]);
   const [completing, setCompleting] = useState({}); // { taskId: true }
 
   // Auto-scroll to 6am whenever the viewed week changes
   useEffect(() => {
     if (!scrollContainerRef.current) return;
-    const sixAmTop = (6 - 1) * SLOT_HEIGHT; // 6am offset from 1am start
+    const sixAmTop = 6 * SLOT_HEIGHT;
+    const scroller = scrollContainerRef.current;
+    const dayIndex = (date.getDay() + 6) % 7;
+    const columnWidth = (scroller.scrollWidth - 48) / 7;
+    scroller.scrollLeft = Math.round(columnWidth * dayIndex);
     scrollContainerRef.current.scrollTop = sixAmTop;
   }, [date]);
 
@@ -226,7 +207,7 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
     const ld = localData[task.id];
     const timeStr = ld?.time || task.scheduled_time;
     const top = isValidTime(timeStr) ? timeToTop(timeStr) : 0;
-    const height = minutesToTop(ld?.durationMin ?? task.duration_minutes ?? 60);
+    const height = minutesToTop(ld?.durationMin ?? task.duration_minutes ?? 30);
     const startDayIdx = ld?.dayStr
       ? days.findIndex(d => format(d, "yyyy-MM-dd") === ld.dayStr)
       : getDayIdxFromX(e.clientX);
@@ -291,18 +272,24 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
         ghostX: ev.clientX,
         ghostY: ev.clientY,
         targetDayIdx,
-        targetTop: newTop,
+        targetTop: Math.max(0, Math.min(24 * SLOT_HEIGHT - newHeight, newTop)),
         height: newHeight,
       } : null);
     };
 
-    const onUp = () => {
+    const onUp = event => {
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onUp);
 
       if (!dragRef.current) return;
       const drag = dragRef.current;
       dragRef.current = null;
+      if (event.type === 'pointercancel' || (Math.abs(event.clientY - drag.startClientY) < 4 &&
+          getDayIdxFromX(event.clientX) === drag.startDayIdx)) {
+        setActiveDrag(null);
+        return;
+      }
 
       setActiveDrag(prev => {
         if (!prev) return null;
@@ -317,6 +304,7 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
 
     document.addEventListener("pointermove", onMove, { passive: false });
     document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onUp);
   }, [days, getDayIdxFromX, localData, onDropTask]);
 
   const handleToggle = useCallback((task, day) => {
@@ -367,9 +355,10 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden flex-1 relative">
+    <div className="week-scroll" ref={scrollContainerRef} style={{touchAction: activeDrag ? 'none' : 'auto'}}>
+      <div className="planner-week bg-white rounded-2xl border border-slate-200 flex-1 relative">
       {/* Day headers */}
-      <div className="flex border-b border-slate-200 sticky top-0 bg-white z-10">
+      <div className="flex border-b border-slate-200 sticky top-0 bg-white z-30">
         <div className="w-12 flex-shrink-0 border-r border-slate-100" />
         {days.map((day, i) => {
           const isToday = isSameDay(day, new Date());
@@ -399,7 +388,7 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
       </div>
 
       {/* Timetable grid — disable touch scroll while a drag is active so finger movement maps to drag */}
-      <div ref={scrollContainerRef} className="flex overflow-y-auto" style={{ maxHeight: "calc(100vh - 220px)", touchAction: activeDrag ? 'none' : 'pan-y' }}>
+      <div className="flex">
         {/* Time gutter */}
         <div className="w-12 flex-shrink-0 border-r border-slate-100 relative" style={{ height: totalGridHeight }}>
           {HOURS.map((hour, idx) => (
@@ -422,16 +411,16 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
             const ld = localData[t.id];
             const time = ld?.time !== undefined ? ld.time : t.scheduled_time;
             if (!isValidTime(time)) return false;
-            if (completedIds.has(t.id)) return false;
+            if (completedIds.has(t.id) && !t.name?.includes('🎂')) return false;
             if (t.id === activeDrag?.taskId) return false; // hide original while dragging
-            const assignedDay = ld?.dayStr;
+            const assignedDay = t.frequency === 'once' ? ld?.dayStr : undefined;
             if (assignedDay !== undefined) return assignedDay === dateStr;
-            return taskAppliesOnDate(t, day);
+            return t.dates ? t.dates.includes(dateStr) : applies(t, day);
           });
 
           const isDragTarget = dragOver?.dayStr === dateStr;
-          const nowTop = isToday && nowHour >= 1 && nowHour < 24
-            ? ((nowHour - 1) + nowMin / 60) * SLOT_HEIGHT : -1;
+          const nowTop = isToday && nowHour >= 0 && nowHour < 24
+            ? (nowHour + nowMin / 60) * SLOT_HEIGHT : -1;
 
           const layout = computeLayout(timedTasks, localData);
 
@@ -483,7 +472,7 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
                       totalCols={totalCols}
                       onToggle={() => handleToggle(task, day)}
                       onRemove={() => handleRemoveTask(task)}
-                      onPointerDown={(e, type) => handleTaskPointerDown(e, task, color, type)}
+                      onPointerDown={(e, type) => !task._isDailyBlock && handleTaskPointerDown(e, task, color, type)}
                     />
                   );
                 })}
@@ -493,7 +482,7 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
               {nowTop >= 0 && (
                 <div className="absolute left-0 right-0 flex items-center z-20 pointer-events-none" style={{ top: nowTop }}>
                   <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 flex-shrink-0" />
-                  <div className="flex-1 h-px bg-indigo-500" />
+                  <div className="flex-1 h-px bg-red-400 opacity-40" />
                 </div>
               )}
 
@@ -526,6 +515,6 @@ export default function WeekView({ date, tasks, completions, onToggle, onDropTas
           </div>
         </div>
       )}
-    </div>
+    </div></div>
   );
 }

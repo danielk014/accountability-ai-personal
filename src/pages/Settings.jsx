@@ -592,9 +592,9 @@ export default function Settings() {
       const taskName = `${name}'s Birthday 🎂`;
       const existing = await base44.entities.Task.filter({ name: taskName });
       if (existing.length > 0) {
-        await base44.entities.Task.update(existing[0].id, { scheduled_date: scheduledDate, scheduled_time: "09:00", frequency: "once", is_active: true });
+        await base44.entities.Task.update(existing[0].id, { scheduled_date: scheduledDate, scheduled_time: "18:00", frequency: "once", is_active: true });
       } else {
-        await base44.entities.Task.create({ name: taskName, frequency: "once", scheduled_date: scheduledDate, scheduled_time: "09:00", category: "social", is_active: true });
+        await base44.entities.Task.create({ name: taskName, frequency: "once", scheduled_date: scheduledDate, scheduled_time: "18:00", category: "social", is_active: true });
       }
       queryClient.invalidateQueries({ queryKey: ["tasks"] });
       toast.success(`Birthday added for ${name}!`);

@@ -5,9 +5,11 @@ const DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
 
-function CalendarView({ onDaySelect }) {
+import { blocksForDay } from './schedule';
+
+function CalendarView({ onDaySelect, tasks = [], initialDate, onNavigate }) {
   const today = getDateStr();
-  const [viewDate, setViewDate] = useState(new Date());
+  const [viewDate, setViewDate] = useState(initialDate || new Date());
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -33,16 +35,19 @@ function CalendarView({ onDaySelect }) {
       .filter(b => b.blockCategory === 'work')
       .reduce((sum, b) => sum + (b.endHour - b.startHour), 0);
     const totalLogged = blocks.reduce((sum, b) => sum + (b.endHour - b.startHour), 0);
-    cells.push({ day: d, dateStr, ...stats, isToday: dateStr === today, sleepHours, workHours, totalLogged });
+    cells.push({ events: blocksForDay(tasks, dateStr, blocks).sort((a,b) => Number(!!b.text?.includes('🎂')) - Number(!!a.text?.includes('🎂'))), day: d, dateStr, ...stats, isToday: dateStr === today, sleepHours, workHours, totalLogged });
   }
 
   function shiftMonth(delta) {
     const d = new Date(year, month + delta, 1);
     setViewDate(d);
+    onNavigate?.(d);
   }
 
   function goToday() {
-    setViewDate(new Date());
+    const now = new Date();
+    setViewDate(now);
+    onNavigate?.(now);
   }
 
   return (
@@ -71,11 +76,17 @@ function CalendarView({ onDaySelect }) {
 
           return (
             <div
-              key={cell.dateStr}
+              key={cell.dateStr} role="button" tabIndex={0}
+              onKeyDown={e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); onDaySelect(cell.dateStr); } }}
+              title={cell.events.map(event => event.text).join(', ')}
               className={`cal-cell ${cell.isToday ? 'today' : ''} ${hasLogs ? 'has-logs' : ''}`}
               onClick={() => onDaySelect(cell.dateStr)}
             >
               <span className="cal-day-num">{cell.day}</span>
+              {cell.events.length > 0 && <div className="calendar-events">
+                {cell.events.slice(0, 2).map(event => <span key={event.id} style={{'--event': event.color}}>{event.text}</span>)}
+                {cell.events.length > 2 && <small>+{cell.events.length - 2}</small>}
+              </div>}
               {hasLogs && (
                 <div className="cal-cell-info">
                   {cell.sleepHours > 0 && (

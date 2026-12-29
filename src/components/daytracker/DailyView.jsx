@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { base44 } from '@/api/base44Client';
 import { format } from 'date-fns';
@@ -128,22 +128,30 @@ async function _doSyncSleep(dateStr) {
 const TASK_COLORS = ['#f1f5f9', '#d4edda', '#cce5ff', '#fff3cd', '#f8d7da', '#e2d9f3'];
 const BLOCK_COLORS = ['#6366f1', '#22c55e', '#eab308', '#ef4444', '#a855f7', '#f97316'];
 const ACTUAL_COLOR = '#64748b';
-const ROW_HEIGHT = 48;
+const ROW_HEIGHT = 64;
 const LONG_PRESS_MS = 300;
 const BLOCK_CATEGORIES = [
-  { value: 'work', label: 'Work', color: '#f97316' },
-  { value: 'sleep', label: 'Sleep', color: '#6366f1' },
-  { value: 'personal', label: 'Personal', color: '#22c55e' },
+  { value: 'work', label: 'Work', color: colors.work },
+  { value: 'sleep', label: 'Sleep', color: colors.sleep },
+  { value: 'personal', label: 'Personal', color: colors.personal },
   { value: 'other', label: 'Other', color: '#64748b' },
 ];
 
+import { blocksForDay, applies, layout, colors, calendarTasks } from './schedule';
+import { supabaseStorage } from '@/api/supabaseStorage';
+import { getUserPrefix } from '@/lib/userStore';
+
 function formatHour(h) {
-  const hour = Math.floor(h);
-  const min = h % 1 >= 0.5 ? ':30' : ':00';
-  if (hour === 0) return `12${min} AM`;
-  if (hour < 12) return `${hour}${min} AM`;
-  if (hour === 12) return `12${min} PM`;
-  return `${hour - 12}${min} PM`;
+  const minutes = Math.round(h * 60);
+  const hour = Math.floor(minutes / 60) % 24;
+  return (hour % 12 || 12) + ':' + String(minutes % 60).padStart(2,'0') + (hour < 12 ? ' AM' : ' PM');
+}
+
+function changeBlock(saved, block, changes) {
+  const next = { ...block, ...changes };
+  delete next._autoTask;
+  return saved.some(b => b.id === block.id)
+    ? saved.map(b => b.id === block.id ? next : b) : [...saved, next];
 }
 
 function getY(e) {
@@ -208,7 +216,12 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
   }, [date]);
 
   // Navigation should never start a scroll animation that competes with the next tap.
-  const jumpToNow = () => currentRef.current?.scrollIntoView({ behavior: 'instant', block: 'center' });
+  const jumpToNow = () => {
+    if (scheduleRef.current) scheduleRef.current.scrollTop = Math.max(0, currentHour - 1) * ROW_HEIGHT;
+  };
+  useEffect(() => {
+    if (scheduleRef.current) scheduleRef.current.scrollTop = 6 * ROW_HEIGHT;
+  }, [date, scheduleView]);
 
   const currentHour = date === today ? new Date().getHours() : -1;
 
@@ -226,21 +239,33 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
     enabled: !!me?.email,
   });
 
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
-  const todayCompletions = completions.filter(c => c.completed_date === todayStr);
-  const completedTaskIds = new Set(todayCompletions.map(c => c.task_id));
-
-  // Show active dashboard tasks: no date, or date within 1 week from today
-  const oneWeekFromNow = format(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), 'yyyy-MM-dd');
-  const allDashboardTasks = dashboardTasks
-    .filter(t => {
-      if (t.is_active === false) return false;
-      // No scheduled date — always show
-      if (!t.scheduled_date) return true;
-      // Has a date — only show if within 1 week
-      return t.scheduled_date <= oneWeekFromNow;
-    })
-    .sort((a, b) => (a.scheduled_time || '99:99').localeCompare(b.scheduled_time || '99:99'));
+  const { data: profiles = [] } = useQuery({
+    queryKey: ['profile', me?.email],
+    queryFn: () => base44.entities.UserProfile.filter({ created_by: me.email }),
+    enabled: !!me?.email,
+  });
+  const [revision, refresh] = useState(0);
+  useEffect(() => {
+    const reload = () => refresh(v => v + 1);
+    window.addEventListener('supabase-storage-ready', reload);
+    const unsub = base44.entities.Task.subscribe(() => queryClient.invalidateQueries({ queryKey: ['tasks'] }));
+    return () => { window.removeEventListener('supabase-storage-ready', reload); if (typeof unsub === 'function') unsub(); };
+  }, [queryClient]);
+  const scheduleTasks = useMemo(() => {
+    let contacts = [];
+    try { contacts = JSON.parse(supabaseStorage.getItem(getUserPrefix() + 'dt_humans_v1') || '[]'); }
+    catch { contacts = []; }
+    return calendarTasks(dashboardTasks, [...(Array.isArray(contacts) ? contacts : []), ...(profiles[0]?.context_people || [])]);
+  }, [dashboardTasks, profiles, revision, me?.email]);
+  const dateCompletions = completions.filter(c => c.completed_date === date);
+  const completedTaskIds = new Set(dateCompletions.map(c => c.task_id));
+  const allDashboardTasks = scheduleTasks.filter(t => !t._isDailyBlock && applies(t, date))
+    .sort((a,b) => (a.scheduled_time || '99:99').localeCompare(b.scheduled_time || '99:99'));
+  const displayBlocks = blocksForDay(scheduleTasks, date, blocks);
+  const positions = layout(displayBlocks.map(block => {
+    const top = block.startHour * ROW_HEIGHT;
+    return { block, top, bottom: top + Math.max(26, (block.endHour - block.startHour) * ROW_HEIGHT) };
+  }));
 
   // Also fetch to-do items
   const { data: todoItems = [] } = useQuery({
@@ -258,7 +283,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
   const toggleDashboardCompletion = useMutation({
     mutationFn: async (task) => {
       if (completedTaskIds.has(task.id)) {
-        const completion = todayCompletions.find(c => c.task_id === task.id);
+        const completion = dateCompletions.find(c => c.task_id === task.id);
         if (completion) {
           await base44.entities.TaskCompletion.delete(completion.id);
           const updates = { streak: Math.max(0, (task.streak || 0) - 1), total_completions: Math.max(0, (task.total_completions || 0) - 1) };
@@ -266,7 +291,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
           await base44.entities.Task.update(task.id, updates);
         }
       } else {
-        await base44.entities.TaskCompletion.create({ task_id: task.id, task_name: task.name, completed_date: todayStr, completed_at: format(new Date(), 'HH:mm') });
+        await base44.entities.TaskCompletion.create({ task_id: task.id, task_name: task.name, completed_date: date, completed_at: format(new Date(), 'HH:mm') });
         if (task.frequency === 'once') {
           await base44.entities.Task.delete(task.id);
         } else {
@@ -396,7 +421,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
 
   function handleHourClick(hour) {
     if (touchDraggingTask) return;
-    const hasBlock = blocks.some(b => hour >= b.startHour && hour < b.endHour);
+    const hasBlock = displayBlocks.some(b => hour >= b.startHour && hour < b.endHour);
     if (hasBlock) return;
     setAddingAtHour(hour);
     setNewBlockText('');
@@ -460,6 +485,11 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
   }
 
   function dropTaskAtHour(task, hour) {
+    const source = displayBlocks.find(b => b.sourceId === task.id);
+    if (source) {
+      updateBlocks(changeBlock(blocks, source, { startHour: hour, endHour: Math.min(24, hour + source.endHour - source.startHour) }));
+      return;
+    }
     const taskCat = task.blockCategory || 'other';
     const catConfig = BLOCK_CATEGORIES.find(c => c.value === taskCat);
     const colorIdx = blocks.length % BLOCK_COLORS.length;
@@ -467,6 +497,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
     const newBlock = {
       id: Date.now(),
       text: task.text || task.name || 'Task',
+      sourceId: dashboardTasks.some(t => t.id === task.id) ? task.id : undefined,
       startHour: hour,
       endHour: Math.min(hour + 0.5, 24),
       color: catConfig?.color || (task.color && task.color !== '#1a1a1a' ? task.color : BLOCK_COLORS[colorIdx]),
@@ -574,7 +605,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
       const dy = getY(ev) - startY;
       const halfHourDelta = Math.round(dy / (ROW_HEIGHT / 2)) * 0.5;
       const newEnd = Math.max(block.startHour + 0.5, Math.min(24, origEnd + halfHourDelta));
-      setBlocks(prev => prev.map(b => b.id === block.id ? { ...b, endHour: newEnd } : b));
+      setBlocks(prev => changeBlock(prev, block, { endHour: newEnd }));
     }
 
     function onUp() {
@@ -602,7 +633,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
       const dy = getY(ev) - startY;
       const halfHourDelta = Math.round(dy / (ROW_HEIGHT / 2)) * 0.5;
       const newStart = Math.max(0, Math.min(block.endHour - 0.5, origStart + halfHourDelta));
-      setBlocks(prev => prev.map(b => b.id === block.id ? { ...b, startHour: newStart } : b));
+      setBlocks(prev => changeBlock(prev, block, { startHour: newStart }));
     }
 
     function onUp() {
@@ -629,12 +660,13 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
 
     function onMove(ev) {
       ev.preventDefault();
-      moved = true;
       const dy = getY(ev) - startY;
+      if (!moved && Math.abs(dy) < 10) return;
+      moved = true;
       const halfHourDelta = Math.round(dy / (ROW_HEIGHT / 2)) * 0.5;
       let newStart = origStart + halfHourDelta;
       newStart = Math.max(0, Math.min(24 - duration, newStart));
-      setBlocks(prev => prev.map(b => b.id === block.id ? { ...b, startHour: newStart, endHour: newStart + duration } : b));
+      setBlocks(prev => changeBlock(prev, block, { startHour: newStart, endHour: newStart + duration }));
     }
 
     function onUp() {
@@ -686,6 +718,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
       {['day', 'week', 'month'].map(v => (
         <button
           key={v}
+          aria-pressed={scheduleView === v}
           onClick={() => onViewChange(v)}
           style={{
             padding: '6px 16px',
@@ -715,7 +748,8 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
     return (
       <div>
         {viewToggle}
-        <CombinedCalendarView forceView={scheduleView} onDaySelect={onDaySelect} />
+        <CombinedCalendarView scheduleTasks={scheduleTasks} initialDate={date} onNavigate={setDate} forceView={scheduleView}
+          onDaySelect={value => { setDate(value); onDaySelect?.(value); }} />
       </div>
     );
   }
@@ -795,13 +829,13 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
           {workHours > 0 && (
             <div className="daily-stat-chip work">
               <span className="daily-stat-icon">&#x1F4BC;</span>
-              <span className="daily-stat-value">{workHours}h</span>
+              <span className="daily-stat-value">{+workHours.toFixed(2)}h</span>
               <span className="daily-stat-label">work</span>
             </div>
           )}
           <div className="daily-stat-chip total">
             <span className="daily-stat-icon">&#x23F1;</span>
-            <span className="daily-stat-value">{blocks.reduce((s, b) => s + (b.endHour - b.startHour), 0)}h</span>
+            <span className="daily-stat-value">{+blocks.reduce((s, b) => s + (b.endHour - b.startHour), 0).toFixed(2)}h</span>
             <span className="daily-stat-label">logged</span>
           </div>
         </div>
@@ -809,17 +843,25 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
 
       <div className="daily-split">
         <div className="daily-schedule-panel">
-          <p className="section-header" style={{ marginBottom: 8 }}>Schedule</p>
+          <div className="agenda-heading"><h2>Schedule</h2><a href="#planner-tasks">Tasks ↓</a><span>{displayBlocks.length} scheduled</span></div>
+          {positions.some(p => p.totalCols > 1 || p.block.text?.includes('🎂')) && (
+            <div className="agenda-highlights">
+              {positions.filter(p => p.totalCols > 1 || p.block.text?.includes('🎂')).map(({block,totalCols}) =>
+                <button key={block.id} style={{'--event': block.color}} onClick={() => setEditingBlock(block)}>
+                  <time>{formatHour(block.startHour)}</time><strong>{block.text}</strong>
+                  {totalCols > 1 && <span>Overlap</span>}
+                </button>)}
+            </div>
+          )}
 
-          <div className="schedule-grid" ref={scheduleRef}>
-            {blocks.map(block => {
-              const top = block.startHour * ROW_HEIGHT;
-              const height = (block.endHour - block.startHour) * ROW_HEIGHT;
+          <div className="schedule-grid" ref={scheduleRef} tabIndex={0} aria-label="Daily timeline">
+            {positions.map(({block, top, bottom, col, totalCols}) => {
+              const height = bottom - top - 2;
               return (
-                <div
-                  key={block.id}
-                  className={`time-block ${block.type === 'actual' ? 'actual' : ''}`}
-                  style={{ top, height, background: block.color || BLOCK_COLORS[0] }}
+                <div key={block.id} className="time-block" role="button" tabIndex={0}
+                  title={block.text + ' · ' + formatHour(block.startHour) + ' – ' + formatHour(block.endHour)}
+                  onKeyDown={e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); setEditingBlock(block); } }}
+                  style={{ top, height, '--event': block.color || colors.other, '--lane': col, '--lanes': totalCols }}
                 >
                   <div
                     className="time-block-resize top"
@@ -836,9 +878,9 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
                     style={height <= 28 ? { padding: '0 6px', flexDirection: 'row', alignItems: 'center', gap: 6 } : undefined}
                   >
                     <div className="time-block-text" style={height <= 28 ? { fontSize: 11 } : undefined}>{block.text}</div>
-                    {height >= 24 && (
+                    {height >= 42 && (
                       <div className="time-block-range" style={height <= 28 ? { marginTop: 0, whiteSpace: 'nowrap' } : undefined}>
-                        {(block.endHour - block.startHour) >= 1 ? `${block.endHour - block.startHour}h` : `${(block.endHour - block.startHour) * 60}m`}
+                        {formatHour(block.startHour)} – {formatHour(block.endHour)}
                       </div>
                     )}
                   </div>
@@ -894,7 +936,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
               const isTopHalf = activeDropHour === h;
               const isBottomHalf = activeDropHour === h + 0.5;
               const isDropTarget = isTopHalf || isBottomHalf;
-              const hasBlock = blocks.some(b => h >= b.startHour && h < b.endHour);
+              const hasBlock = displayBlocks.some(b => h >= b.startHour && h < b.endHour);
 
               return (
                 <div
@@ -934,7 +976,7 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
           </div>
         </div>
 
-        <div className="daily-tasks-panel">
+        <div className="daily-tasks-panel" id="planner-tasks">
           {/* Dashboard Habits/Tasks */}
           {allDashboardTasks.length > 0 && (
             <div className="dashboard-tasks-section">
@@ -952,12 +994,15 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
                     draggable
                     onDragStart={e => handleDragStart(e, { ...task, text: task.name })}
                     onDragEnd={handleDragEnd}
+                    role="button" tabIndex={0} aria-pressed={isDone}
+                    onKeyDown={e => { if (['Enter',' '].includes(e.key)) { e.preventDefault(); toggleDashboardCompletion.mutate(task); } }}
                     onClick={() => toggleDashboardCompletion.mutate(task)}
                   >
                     <div className="daily-task-grip" style={{ fontSize: 10, opacity: 0.4 }}>&#x2802;&#x2802;</div>
                     <div className={`dashboard-task-check ${isDone ? 'checked' : ''}`}>
                       {isDone ? '\u2713' : ''}
                     </div>
+                    <i className="category-dot" style={{ background: colors[task.category] || colors.other }} />
                     <span className="dashboard-task-name">{task.name}</span>
                     {task.scheduled_time && <span className="dashboard-task-time">{task.scheduled_time}</span>}
                     {task.category && <span className="dashboard-task-category">{task.category}</span>}
@@ -1116,13 +1161,12 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
 
       {editingBlock && (
         <BlockModal
-          block={blocks.find(b => b.id === editingBlock.id) || editingBlock}
+          block={displayBlocks.find(b => b.id === editingBlock.id) || editingBlock}
           onClose={() => setEditingBlock(null)}
-          onDelete={() => removeBlock(editingBlock.id)}
-          onUpdate={(changes) => {
-            const updated = blocks.map(b => b.id === editingBlock.id ? { ...b, ...changes } : b);
-            updateBlocks(updated);
-            setEditingBlock({ ...editingBlock, ...changes });
+          onDelete={editingBlock._autoTask ? null : () => removeBlock(editingBlock.id)}
+          onUpdate={changes => {
+            updateBlocks(changeBlock(blocks, editingBlock, changes));
+            setEditingBlock({ ...editingBlock, ...changes, _autoTask: false });
           }}
         />
       )}
@@ -1132,11 +1176,13 @@ function DailyView({ overrideDate, scheduleView = 'day', onViewChange, onDaySele
 
 function BlockModal({ block, onClose, onDelete, onUpdate }) {
   const [text, setText] = useState(block.text);
+  const times = [...new Set([...Array.from({ length: 96 }, (_,i) => i/4), block.startHour, block.endHour])].sort((a,b) => a-b);
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={e => e.stopPropagation()}>
         <label>Task</label>
+        {block.sourceId && <p className="text-xs text-slate-500 mb-2">Changes apply to this day only.</p>}
         <input
           className="modal-input"
           value={text}
@@ -1159,16 +1205,16 @@ function BlockModal({ block, onClose, onDelete, onUpdate }) {
 
         <p style={{ color: '#888', fontSize: 13, margin: '12px 0 4px' }}>
           {formatHour(block.startHour)} – {formatHour(block.endHour)}
-          {' '}({block.endHour - block.startHour}h)
+          {' '}({Math.round((block.endHour - block.startHour)*60)} min)
         </p>
 
         <label>Start</label>
         <select
           className="modal-select"
           value={block.startHour}
-          onChange={e => onUpdate({ startHour: Number(e.target.value), endHour: Math.max(Number(e.target.value) + 1, block.endHour) })}
+          onChange={e => onUpdate({ startHour: Number(e.target.value), endHour: Math.min(24, Number(e.target.value) + block.endHour - block.startHour) })}
         >
-          {HOURS.map(h => <option key={h} value={h}>{formatHour(h)}</option>)}
+          {times.filter(h => h < 24).map(h => <option key={h} value={h}>{formatHour(h)}</option>)}
         </select>
 
         <label>End</label>
@@ -1177,12 +1223,12 @@ function BlockModal({ block, onClose, onDelete, onUpdate }) {
           value={block.endHour}
           onChange={e => onUpdate({ endHour: Number(e.target.value) })}
         >
-          {HOURS.filter(h => h > block.startHour).map(h => <option key={h} value={h}>{formatHour(h)}</option>)}
+          {times.filter(h => h > block.startHour && h < 24).map(h => <option key={h} value={h}>{formatHour(h)}</option>)}
           <option value={24}>12 AM (next day)</option>
         </select>
 
         <div className="modal-actions" style={{ marginTop: 16 }}>
-          <button className="btn-clear" onClick={onDelete}>Remove</button>
+          {onDelete && <button className="btn-clear" onClick={onDelete}>{block.sourceId ? 'Reset for this day' : 'Remove'}</button>}
           <button className="btn-cancel" onClick={onClose}>Done</button>
         </div>
       </div>
