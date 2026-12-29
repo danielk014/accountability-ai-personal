@@ -201,61 +201,6 @@ const authStore = {
   },
 }
 
-// ─── Cleanup (called by App.jsx + Progress.jsx) ───────────────────────────────
-
-export async function runCleanup() {
-  if (!_currentUserId) return
-
-  // Keep the 8-week review plus its comparison period, matching sleep history.
-  const owner = _currentUserId
-  const cutoff90 = new Date()
-  cutoff90.setDate(cutoff90.getDate() - 90)
-  const cutoffDate90 = cutoff90.toISOString().split('T')[0]
-
-  // TaskCompletion: drop records older than 90 days
-  try {
-    await supabase
-      .from('user_entities')
-      .delete()
-      .eq('user_id', _currentUserId)
-      .eq('entity_type', 'TaskCompletion')
-      .filter('data->>completed_date', 'lt', cutoffDate90)
-  } catch (e) { console.warn('[cleanup] TaskCompletion:', e) }
-
-  // TodoItem: drop completed items older than 90 days (filter in JS)
-  try {
-    const { data } = await supabase
-      .from('user_entities')
-      .select('id, data')
-      .eq('user_id', _currentUserId)
-      .eq('entity_type', 'TodoItem')
-
-    if (data) {
-      const toDelete = data
-        .filter(r => {
-          if (!r.data.is_done) return false
-          const ts = r.data.completed_at || r.data.created_at
-          return ts && ts < cutoff90.toISOString()
-        })
-        .map(r => r.id)
-
-      if (toDelete.length > 0) {
-        await supabase.from('user_entities').delete().eq('user_id', owner).eq('entity_type','TodoItem').in('id', toDelete)
-      }
-    }
-  } catch (e) { console.warn('[cleanup] TodoItem:', e) }
-
-  // Sleep: drop entries older than 90 days
-  try {
-    await supabase
-      .from('user_entities')
-      .delete()
-      .eq('user_id', _currentUserId)
-      .eq('entity_type', 'Sleep')
-      .filter('data->>date', 'lt', cutoffDate90)
-  } catch (e) { console.warn('[cleanup] Sleep:', e) }
-}
-
 // ─── Exported DB (same shape as localDB) ─────────────────────────────────────
 
 export const supabaseDB = {

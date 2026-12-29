@@ -1,5 +1,4 @@
 import { Toaster } from "@/components/ui/toaster"
-import { runCleanup } from '@/api/supabaseDB'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Component, Suspense, useEffect } from 'react'
 import { Toaster as SonnerToaster } from 'sonner'
@@ -36,15 +35,6 @@ class PageErrorBoundary extends Component {
 
 function PageLoading() {
   return <div className="app-page" role="status" aria-label="Loading page"><div className="page-skeleton"><div /><div /><div /></div><span className="sr-only">Loading page. Navigation is available.</span></div>;
-}
-
-// Runs cleanup once per login session for the current user
-function CleanupRunner() {
-  const { isAuthenticated } = useAuth();
-  useEffect(() => {
-    if (isAuthenticated) runCleanup().catch(e => console.warn('[cleanup]', e));
-  }, [isAuthenticated]);
-  return null;
 }
 
 // Wraps protected routes — redirects to /Login if not authenticated
@@ -91,7 +81,6 @@ function App() {
       <QueryClientProvider client={queryClientInstance}>
         <Router>
           <NavigationTracker />
-          <CleanupRunner />
           <Routes>
             {/* Public route — no layout */}
             <Route path="/Login" element={<LoginOrRedirect />} />
