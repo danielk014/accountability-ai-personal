@@ -331,6 +331,37 @@ function DayPicker({ value, onChange, label = "Set date" }) {
 }
 
 // ── Build financial system prompt for AI ──────────────────────────────────────
+const spendingCategories = ["Food", "Transport", "Shopping", "Housing", "Health", "Entertainment", "Travel", "Education", "Gifts", "Other"];
+const spendingCategory = value => spendingCategories.includes(value) ? value : "Other";
+const spendingField = {
+  type: "string", enum: spendingCategories,
+  description: "Spending category for one-time payments only. Groceries, restaurants and takeaway are Food. Use Other if unclear.",
+};
+
+function CategoryPicker({value, onChange}) {
+  return <label className="flex-1 min-w-[145px]">
+    <span className="block text-xs font-semibold text-slate-600 mb-1">Category</span>
+    <select value={value} onChange={event => onChange(event.target.value)}
+      className="w-full min-h-[44px] bg-white rounded-xl border border-slate-200 px-2 text-base focus:ring-2 focus:ring-blue-200">
+      {spendingCategories.map(label => <option key={label}>{label}</option>)}
+    </select>
+  </label>;
+}
+
+function SpendingBreakdown({items,fin}) {
+  const groups = spendingCategories.map(label => {
+    const entries = items.filter(item => spendingCategory(item.spending_category) === label);
+    return { label, count: entries.length, amount: sum(entries) };
+  }).filter(group => group.count).sort((a,b) => b.amount - a.amount);
+  return <details className="text-sm border-t border-slate-100">
+    <summary className="py-3 cursor-pointer text-blue-700 font-medium">Spending by category</summary>
+    {groups.map(group => <div key={group.label} className="flex justify-between pb-3 gap-2">
+      <span>{group.label} <span className="text-slate-500">({group.count})</span></span>
+      <strong className="tabular-nums">{cs(fin)}{fmt(group.amount,fin)}</strong>
+    </div>)}
+  </details>;
+}
+
 function buildFinancialSystemPrompt(fin, selectedMonth) {
   const m = selectedMonth || toYYYYMM(new Date());
   const byMonth = arr => (arr || []).filter(e => e.month === m);
@@ -359,7 +390,7 @@ SCREENSHOT/IMAGE HANDLING: When the user uploads a screenshot or photo (receipt,
 4. Confirm what you added with the amounts
 5. If you can't read something clearly, ask for clarification rather than guessing
 
-Viewing month: ${monthLabel(m)}. Currency: ${fin.currency || 'EUR'}. User's finances for this month: income ${sym}${fmt(income, fin)} (${byMonth(fin.income_sources).map(fmtItem).join(", ") || "none"}), recurring expenses ${sym}${fmt(recurring, fin)} (${byMonth(fin.recurring_expenses).map(fmtItem).join(", ") || "none"}), fines/must-pay ${sym}${fmt(fines, fin)} (${byMonth(fin.fines_expenses || []).map(fmtItem).join(", ") || "none"}), one-time payments ${sym}${fmt(oneTime, fin)} (${oneTimeItems.map(fmtItem).join(", ") || "none"}), optional/wishlist (NOT spent, considering) ${sym}${fmt(wishlist, fin)} (${byMonth(fin.wishlist_expenses).map(fmtItem).join(", ") || "none"}), net surplus ${sym}${fmt(savings, fin)} (${rate}% savings rate). Savings deposits this month: ${sym}${fmt(savedTotal, fin)} (${savedItems.map(fmtItem).join(", ") || "none"}). Total saved all time: ${sym}${fmt(allTimeSaved, fin)}.
+Viewing month: ${monthLabel(m)}. Currency: ${fin.currency || 'EUR'}. User's finances for this month: income ${sym}${fmt(income, fin)} (${byMonth(fin.income_sources).map(fmtItem).join(", ") || "none"}), recurring expenses ${sym}${fmt(recurring, fin)} (${byMonth(fin.recurring_expenses).map(fmtItem).join(", ") || "none"}), fines/must-pay ${sym}${fmt(fines, fin)} (${byMonth(fin.fines_expenses || []).map(fmtItem).join(", ") || "none"}), one-time payments ${sym}${fmt(oneTime, fin)} (${oneTimeItems.map(item => fmtItem(item) + " [" + spendingCategory(item.spending_category) + "]").join(", ") || "none"}), optional/wishlist (NOT spent, considering) ${sym}${fmt(wishlist, fin)} (${byMonth(fin.wishlist_expenses).map(fmtItem).join(", ") || "none"}), net surplus ${sym}${fmt(savings, fin)} (${rate}% savings rate). Savings deposits this month: ${sym}${fmt(savedTotal, fin)} (${savedItems.map(fmtItem).join(", ") || "none"}). Total saved all time: ${sym}${fmt(allTimeSaved, fin)}.
 
 Current date: ${new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}`;
 }
@@ -387,6 +418,7 @@ const FINANCIAL_TOOLS = [
       properties: {
         name:     { type: "string", description: "Name of the expense (e.g. 'Dinner', 'Netflix')" },
         amount:   { type: "number", description: "Amount" },
+        spending_category: spendingField,
         category: { type: "string", enum: ["recurring", "wishlist", "one_time", "fines"], description: "recurring = essential monthly, wishlist = optional, one_time = single payment, fines = mandatory penalties/tickets" },
         day:      { type: "number", description: "Day of month when due (1-31), optional" },
       },
@@ -423,7 +455,8 @@ const FINANCIAL_TOOLS = [
       properties: {
         name:       { type: "string", description: "Current name of the item to update (partial match)" },
         new_name:   { type: "string", description: "New name, if changing" },
-        new_amount: { type: "number", description: "New monthly amount in dollars, if changing" },
+        spending_category: { ...spendingField, description: "Only supply to recategorize a one-time expense in the selected month." },
+        new_amount: { type: "number", description: "New amount, if changing" },
         new_day:    { type: "number", description: "New day of month (1-31), if changing" },
       },
       required: ["name"],
@@ -497,8 +530,9 @@ function executeFinancialTool(name, input, fin, update, selectedMonth) {
       const item = createItem();
       if (!item?.name) return outcome({ error: "Provide a name and an amount greater than zero." });
       if (input.category === "one_time") {
+        item.spending_category = spendingCategory(input.spending_category);
         const nextFin = change({ one_time_expenses: [...(fin.one_time_expenses || []), item] });
-        return outcome({ success: true, added: { name: item.name, amount: item.amount, category: input.category } }, nextFin);
+        return outcome({ success: true, added: { name: item.name, amount: item.amount, category: input.category, spending_category: item.spending_category } }, nextFin);
       } else if (input.category === "fines") {
         const nextFin = change({ fines_expenses: [...(fin.fines_expenses || []), item] });
         return outcome({ success: true, added: { name: item.name, amount: item.amount, category: input.category } }, nextFin);
@@ -535,6 +569,16 @@ function executeFinancialTool(name, input, fin, update, selectedMonth) {
         ...(amount !== undefined ? { amount } : {}),
         ...(input.new_day    !== undefined ? { day: validDay(input.new_day) } : {}),
       });
+      if (input.spending_category !== undefined) {
+        const items = fin.one_time_expenses || [];
+        const candidates = items.filter(e => e.month === month && e.name.toLowerCase().includes(needle));
+        const exact = candidates.filter(e => e.name.toLowerCase() === needle);
+        const matches = exact.length ? exact : candidates;
+        if (!needle.trim() || matches.length !== 1 || !spendingCategories.includes(input.spending_category))
+          return outcome({ error: "Select one matching one-time payment and a valid spending category." });
+        const updated = { ...applyUpdate(matches[0]), spending_category: input.spending_category };
+        return outcome({ success:true, updated }, change({ one_time_expenses: items.map(e => e.id === updated.id ? updated : e) }));
+      }
       // Try income sources first, then recurring, then wishlist
       let matched = fin.income_sources.find(s => s.name.toLowerCase().includes(needle));
       if (matched) {
@@ -639,7 +683,8 @@ async function financialAgenticLoop(history, fin, update, selectedMonth) {
 }
 
 // ── Inline add row ─────────────────────────────────────────────────────────────
-function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = false, fin }) {
+function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = false, fin, oneTime = false }) {
+  const [category, setCategory] = useState("Other");
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
   const [day, setDay] = useState(null);
@@ -672,6 +717,8 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
     }
     const item = { id: uid(), name: name.trim(), amount: parsedAmount, day: validDay(day), month: month || toYYYYMM(new Date()) };
     if (showRecurring) item.recurring = recurring;
+    if (oneTime) item.spending_category = category;
+    setCategory("Other");
     onAdd(item);
     setName(""); setAmount(""); setDay(null); setRecurring(false);
   };
@@ -699,6 +746,7 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
           className="w-28 pl-6 pr-3 py-2.5 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-200 bg-white"
         />
       </div></label>
+      {oneTime && <CategoryPicker value={category} onChange={setCategory}/>}
       <DayPicker
         value={day || null}
         onChange={v => setDay(v)}
@@ -731,7 +779,8 @@ function AddRow({ placeholder, onAdd, dayLabel = "Day", month, showRecurring = f
 }
 
 // ── Editable item row ──────────────────────────────────────────────────────────
-function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = true, fin }) {
+function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = true, fin, oneTime = false }) {
+  const [category, setCategory] = useState(null);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(item.name);
   const [amount, setAmount] = useState(item.amount);
@@ -764,7 +813,8 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
   const save = () => {
     const parsedAmount = validAmount(amount);
     if (!name.trim() || parsedAmount === null) return;
-    onUpdate({ ...item, name: name.trim(), amount: parsedAmount, day: validDay(day) });
+    onUpdate({ ...item, name: name.trim(), amount: parsedAmount, day: validDay(day),
+      ...(oneTime && category !== null ? {spending_category:category} : {}) });
     setEditing(false);
   };
 
@@ -778,6 +828,7 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
           <input aria-label="Edit amount" inputMode="decimal" type="number" min="0" step="0.01" value={amount} onChange={e => setAmount(e.target.value)}
             className="w-24 pl-5 pr-2 py-1.5 text-sm rounded-lg border border-indigo-200 focus:outline-none focus:ring-2 focus:ring-indigo-200" />
         </div>
+        {oneTime && <CategoryPicker value={category ?? spendingCategory(item.spending_category)} onChange={setCategory}/>}
         <DayPicker
           value={day || null}
           onChange={v => setDay(v)}
@@ -794,6 +845,7 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
     <div className="finance-item">
       <div className="finance-item-details">
         <span className="finance-item-name">{item.name}</span>
+        {oneTime && <span className="text-xs font-medium bg-sky-50 text-sky-800 px-2 py-0.5 rounded-full">{spendingCategory(item.spending_category)}</span>}
         {item.recurring && (
           <span className="finance-item-meta text-emerald-700">
             <Repeat className="w-2.5 h-2.5 inline" /> recurring
@@ -813,7 +865,7 @@ function ItemRow({ item, onDelete, onUpdate, dayLabel = "Due", showPerMonth = tr
       <div className="finance-item-value">
         <span className="font-semibold tabular-nums">{cs(fin)}{fmt(item.amount, fin)}{showPerMonth && <span className="text-slate-500 font-normal text-xs"> /mo</span>}</span>
         <div className="finance-item-actions">
-          <button aria-label={`Edit ${item.name}`} onClick={() => { setName(item.name); setAmount(item.amount); setDay(item.day || ""); setEditing(true); }} className="icon-control"><Pencil className="w-4 h-4" /></button>
+          <button aria-label={`Edit ${item.name}`} onClick={() => { setName(item.name); setAmount(item.amount); setDay(item.day || ""); setCategory(null); setEditing(true); }} className="icon-control"><Pencil className="w-4 h-4" /></button>
           {confirmingDelete ? (
             <button aria-label={`Confirm delete ${item.name}`} onClick={handleDeleteClick} className="icon-control bg-red-50 text-red-700 text-xs font-semibold">
               Delete?
@@ -943,7 +995,7 @@ function ExpensesTab({ fin, update, selectedMonth }) {
           ) : (
             <div>
               {oneTimeItems.map(item => (
-                <ItemRow
+                <ItemRow oneTime
                   key={item.id}
                   item={item}
                   fin={fin}
@@ -957,10 +1009,12 @@ function ExpensesTab({ fin, update, selectedMonth }) {
                 <span className="text-slate-600">Total One-time</span>
                 <span className="text-sky-600 text-base">{sym}{fmt(oneTimeTotal, fin)}</span>
               </div>
+              <SpendingBreakdown items={oneTimeItems} fin={fin}/>
             </div>
           )}
           <AddRow
-            placeholder="e.g. Doctor visit, Car repair, Clothing..."
+            oneTime key={selectedMonth}
+            placeholder="e.g. Groceries, lunch, train ticket…"
             dayLabel="Day"
             month={selectedMonth}
             fin={fin}
